@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v0.7 launcher background: Great Source AI's lock-screen gradient (sky blue to amber) with a light-peach finish at the bottom -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="0" android:endX="54" android:endY="108">
+                <item android:offset="0.0" android:color="#7EC8F0" />
+                <item android:offset="0.5" android:color="#FAD6A0" />
+                <item android:offset="0.82" android:color="#FFD8BE" />
+                <item android:offset="1.0" android:color="#FFE5D4" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

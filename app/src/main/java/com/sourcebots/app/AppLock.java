@@ -62,7 +62,8 @@ final class AppLock extends FrameLayout {
     AppLock(Context ctx, SharedPreferences prefs, float density, Typeface serif, Typeface script, Done done) {
         super(ctx);
         p = prefs; dens = density; this.done = done;
-        setBackground(new Backdrop(Theme.get(true), Backdrop.Kind.LOCK, density, null));
+        final boolean day = !"night".equals(prefs.getString("theme", "light"));
+        setBackground(new Backdrop(Theme.get(!day), Backdrop.Kind.LOCK, density, null));   // v0.7: Great Source AI's lock background (same on every screen)
         setClickable(true);
         setFocusable(true);
         LinearLayout col = new LinearLayout(ctx);
@@ -72,8 +73,8 @@ final class AppLock extends FrameLayout {
         logo.setText("SourceBots");
         logo.setTypeface(script);
         logo.setTextSize(48);
-        logo.setTextColor(Color.parseColor("#D4AF37"));
-        logo.setShadowLayer(12f, 0, 0, Color.argb(190, 212, 175, 55));
+        logo.setTextColor(Color.parseColor(day ? "#5C4108" : "#D4AF37"));
+        logo.setShadowLayer(12f, 0, 0, day ? Color.argb(200, 255, 255, 255) : Color.argb(190, 212, 175, 55));
         logo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         col.addView(logo);
         // v0.6: Great Source AI lock-screen card (framed gradient card, rounded, gold rim, soft shadow). Code logic unchanged.
@@ -141,7 +142,7 @@ final class AppLock extends FrameLayout {
         col.addView(pad);
         TextView foot = new TextView(ctx);
         foot.setText("Private \u00B7 on this device");
-        foot.setTextColor(Color.parseColor("#B3F3E2B3"));
+        foot.setTextColor(Color.parseColor(day ? "#4A3A22" : "#B3F3E2B3"));
         foot.setTextSize(12);
         foot.setLetterSpacing(0.08f);
         foot.setGravity(Gravity.CENTER);

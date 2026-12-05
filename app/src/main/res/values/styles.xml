@@ -4,8 +4,35 @@
         <item name="android:colorPrimary">#D4AF37</item>
         <item name="android:colorPrimaryDark">#D4AF37</item>
         <item name="android:colorAccent">#D4AF37</item>
-        <item name="android:windowBackground">#FBF7EE</item>
-        <item name="android:statusBarColor">#FFFDF8</item>
-        <item name="android:navigationBarColor">#FFFDF8</item>
+        <item name="android:windowBackground">@drawable/bg_sky</item>
+        <item name="android:statusBarColor">#7EC8F0</item>
+        <item name="android:navigationBarColor">#FFE5D4</item>
+        <item name="android:popupMenuStyle">@style/SbPopup</item>
+    </style>
+    <style name="SbPopup" parent="android:Widget.Material.Light.PopupMenu">
+        <item name="android:popupBackground">@drawable/bg_popup</item>
+    </style>
+    <!-- v0.7: spinner-style date and time pickers (no gold-on-white calendar header), light and night -->
+    <style name="SbPickersLight" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:datePickerStyle">@style/SbDateLight</item>
+        <item name="android:timePickerStyle">@style/SbTimeLight</item>
+    </style>
+    <style name="SbDateLight" parent="android:Widget.Material.Light.DatePicker">
+        <item name="android:datePickerMode">spinner</item>
+        <item name="android:calendarViewShown">false</item>
+    </style>
+    <style name="SbTimeLight" parent="android:Widget.Material.Light.TimePicker">
+        <item name="android:timePickerMode">spinner</item>
+    </style>
+    <style name="SbPickersNight" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:datePickerStyle">@style/SbDateNight</item>
+        <item name="android:timePickerStyle">@style/SbTimeNight</item>
+    </style>
+    <style name="SbDateNight" parent="android:Widget.Material.DatePicker">
+        <item name="android:datePickerMode">spinner</item>
+        <item name="android:calendarViewShown">false</item>
+    </style>
+    <style name="SbTimeNight" parent="android:Widget.Material.TimePicker">
+        <item name="android:timePickerMode">spinner</item>
     </style>
 </resources>

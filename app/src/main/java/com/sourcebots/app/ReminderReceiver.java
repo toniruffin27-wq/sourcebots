@@ -56,6 +56,7 @@ public class ReminderReceiver extends BroadcastReceiver {
     static void scheduleAll(Context ctx, Biz biz) {
         try { for (JSONObject r : Biz.list(biz.reminders)) schedule(ctx, r); } catch (Exception ignored) {}
         try { scheduleDaily(ctx); } catch (Exception ignored) {}
+        try { Sched.rescheduleAll(ctx, true); } catch (Exception ignored) {}   // v0.7: bot schedules come back after a reboot or an update
     }
 
     static final String DAILY = "com.sourcebots.app.DAILY_REPORT";

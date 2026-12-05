@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
     static final int REQ_PHOTO = 11, REQ_VOICE = 12, REQ_DEL_FILE = 13, REQ_CLIP_PICS = 14, REQ_DRIVE_UP = 15;
     static final Pattern SECRET = Pattern.compile("(?i)\\b(password|passcode|passwd|pin|otp|one[- ]time code|security code|cvv|cvc)\\b\\s*(is|:|=)\\s*\\S+");
     static final Pattern CARD = Pattern.compile("\\b(?:\\d[ -]?){13,19}\\b");
-    static final String NOT_YET = "\u2022 Bots running on a schedule or on their own: not yet (reminders you confirm do fire)\n"
+    static final String NOT_YET = "\u2022 Schedules can't buy, delete, install, use Hands or build apps by themselves: those wait for your tap (Email, Post and Do run by themselves)\n"
             + "\u2022 Notifications for Tasks: not yet (only Business reminders notify)\n"
             + "\u2022 Internet triggers, hosted widgets and team permissions: not yet\n"
             + "\u2022 Building on the tablet itself: not possible; v0.6 builds on your private GitHub (More \u2192 Change or create apps) and installs with your tap\n"
@@ -80,12 +80,12 @@ public class MainActivity extends Activity {
     Theme th;
     private float dens;
     SharedPreferences prefs;
-    private Store store;
+    Store store;
     private Biz biz;
     ConnRun conns;
     private String bizTab = "Today";
     private Uri pendingDelFile;
-    private Typeface script, serifSC;
+    Typeface script, serifSC;
     final Handler ui = new Handler(Looper.getMainLooper());
     final ExecutorService bg = Executors.newSingleThreadExecutor();
     private TextToSpeech tts;
@@ -108,7 +108,9 @@ public class MainActivity extends Activity {
     private AppLock lock;
     private boolean locked = true;
     private long stoppedAt = 0;
-    private String pendingReminder = null;
+    private String pendingReminder = null, pendingSchedBot = null;
+    private SchedUi schedUi;
+    SchedUi sched() { if (schedUi == null) schedUi = new SchedUi(this); return schedUi; }
     private static boolean sSkipLockOnce = false;
     private final List<AlertDialog> dialogs = new ArrayList<>();
 
@@ -132,11 +134,11 @@ public class MainActivity extends Activity {
             Brain.knowledge = kb.toString();
         });
         th = Theme.get("night".equals(prefs.getString("theme", "light")));
-        getWindow().setBackgroundDrawable(new ColorDrawable(th.baseTop));
+        getWindow().setBackgroundDrawable(skyDrawable(0));
         getWindow().setStatusBarColor(th.statusBar);
-        getWindow().setNavigationBarColor(th.night ? Color.BLACK : c("#FFFDF8"));
-        int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        if (!th.night) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().setNavigationBarColor(th.navBar);
+        int flags = 0;
+        if (!th.night) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         getWindow().getDecorView().setSystemUiVisibility(flags);
         try { script = Typeface.createFromAsset(getAssets(), "fonts/Italianno-Regular.ttf"); } catch (Exception e) { script = Typeface.create("cursive", Typeface.NORMAL); }
         try { serifSC = Typeface.createFromAsset(getAssets(), "fonts/CormorantSC-SemiBold.ttf"); } catch (Exception e) { serifSC = Typeface.SERIF; }
@@ -150,12 +152,22 @@ public class MainActivity extends Activity {
         buildUi();
         show(b != null ? b.getString("screen", "chat") : "chat");
         pendingReminder = getIntent().getStringExtra("reminder");
+        pendingSchedBot = getIntent().getStringExtra("schedBot");
+        Sched.onChange = () -> ui.post(this::schedChanged);
         if (sSkipLockOnce) { sSkipLockOnce = false; hideLock(); } else showLock();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("screen", screen); }
 
-    @Override protected void onDestroy() { if (tts != null) tts.shutdown(); bg.shutdownNow(); super.onDestroy(); }
+    /** A scheduled run finished (possibly while this screen is open): bring its chat messages in and redraw. */
+    private void schedChanged() {
+        if (store == null) return;
+        if (current != null && workingBot == null) Sched.mergeFromDisk(store, current.id, msgs);
+        if (locked) return;
+        if ("schedules".equals(screen) || ("chat".equals(screen) && current != null && workingBot == null)) show(screen);
+    }
+
+    @Override protected void onDestroy() { Sched.onChange = null; if (tts != null) tts.shutdown(); bg.shutdownNow(); super.onDestroy(); }
 
     @Override public void onBackPressed() {
         if (locked) { if (!lock.cancelChange()) moveTaskToBack(true); return; }
@@ -173,6 +185,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(i);
         setIntent(i);
         if (i.getStringExtra("reminder") != null) { pendingReminder = i.getStringExtra("reminder"); showLock(); }
+        if (i.getStringExtra("schedBot") != null) { pendingSchedBot = i.getStringExtra("schedBot"); showLock(); }
     }
 
     /** Lock covers everything (dialogs closed, screenshots blocked) until the code is right. */
@@ -197,6 +210,9 @@ public class MainActivity extends Activity {
 
     private void unlocked() {
         hideLock();
+        String sb = pendingSchedBot;
+        pendingSchedBot = null;
+        if (sb != null) { Store.Bot b = store.bot(sb); if (b != null) openBot(b); }
         String id = pendingReminder;
         pendingReminder = null;
         if (id == null) return;
@@ -341,7 +357,7 @@ public class MainActivity extends Activity {
         setContentView(frame);
     }
 
-    private void show(String s) {
+    void show(String s) {
         screen = s;
         content.removeAllViews();
         renderBotRow();
@@ -353,6 +369,7 @@ public class MainActivity extends Activity {
         if ("bots".equals(s)) content.addView(botsView());
         else if ("tasks".equals(s)) content.addView(tasksView());
         else if ("business".equals(s)) content.addView(businessView());
+        else if ("schedules".equals(s)) content.addView(sched().screen());
         else if (current == null) content.addView(emptyState());
         else content.addView(chatView());
     }
@@ -445,9 +462,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void openBot(Store.Bot b) {
+    void openBot(Store.Bot b) {
         current = b;
         msgs = store.messages(b.id);
+        Sched.clearWaiting(getFilesDir(), b.id);
         prefs.edit().putString("currentBot", b.id).apply();
         input.setText("");
         show("chat");
@@ -704,7 +722,7 @@ public class MainActivity extends Activity {
             final String r = reply, er = err;
             ui.post(() -> {
                 workingBot = null;
-                if (r != null) { list.add(new Store.Msg("assistant", r)); store.saveMessages(bot.id, list); if (!Brain.lastBrain.isEmpty()) toast("Answered by: " + Brain.lastBrain); }
+                if (r != null) { Sched.mergeFromDisk(store, bot.id, list); list.add(new Store.Msg("assistant", r)); store.saveMessages(bot.id, list); if (!Brain.lastBrain.isEmpty()) toast("Answered by: " + Brain.lastBrain); }
                 if ("chat".equals(screen) && bot == current) {
                     show("chat");
                     if (er != null) addSystem(er, () -> ask(bot, list));
@@ -1097,6 +1115,8 @@ public class MainActivity extends Activity {
         final RadioGroup botBrain = brainPicker(prefs.getString("brainMode:" + editing.id, ""), true);
         box.addView(botBrain);
         box.addView(dialogTextSmall("Bots can email, post, buy and delete for you through Connections, but Buy and Delete wait until you confirm. They never ask for passwords."));
+        if (create) { section(box, "Schedules"); box.addView(dialogTextSmall("Save this bot first, then open its Edit page to give it schedules.")); }
+        else sched().botSection(box, existing);
         refreshLook();
         AlertDialog.Builder bld = themedDialog(create ? "Create a bot" : "Edit " + existing.name).setView(wrap(box))
                 .setPositiveButton(create ? "Create" : "Save", null).setNegativeButton("Cancel", null);
@@ -1135,6 +1155,7 @@ public class MainActivity extends Activity {
         showThemed(themedDialog("Remove " + b.name + "?").setView(dialogText("This removes the bot, its chat and its tasks from this app. Nothing outside the app is touched. This can't be undone."))
                 .setPositiveButton("Remove", (x, y) -> {
                     store.bots.remove(b);
+                    Sched.deleteForBot(this, b.id);
                     List<Store.Task> keep = new ArrayList<>();
                     for (Store.Task t : store.tasks) if (!b.id.equals(t.botId)) keep.add(t);
                     store.tasks.clear(); store.tasks.addAll(keep); store.saveTasks();
@@ -1749,7 +1770,7 @@ public class MainActivity extends Activity {
         return sv;
     }
 
-    private void addButton(LinearLayout col, String label, View.OnClickListener l) {
+    void addButton(LinearLayout col, String label, View.OnClickListener l) {
         Button b = goldButton(label);
         b.setAllCaps(false);
         b.setContentDescription(label);
@@ -1759,7 +1780,7 @@ public class MainActivity extends Activity {
         col.addView(b, lp);
     }
 
-    private void empty(LinearLayout col, String s) {
+    void empty(LinearLayout col, String s) {
         TextView e = new TextView(this);
         e.setText(s);
         e.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
@@ -1769,7 +1790,7 @@ public class MainActivity extends Activity {
     }
 
     /** One record row: title, detail, optional alert flag, and small pill buttons. */
-    private void bizRow(LinearLayout col, String title, String detail, String flag, String[] labels, View.OnClickListener[] acts) {
+    void bizRow(LinearLayout col, String title, String detail, String flag, String[] labels, View.OnClickListener[] acts) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -2564,6 +2585,7 @@ public class MainActivity extends Activity {
         pm.getMenu().add(0, 12, 0, "Buy…");
         pm.getMenu().add(0, 13, 0, "Delete…");
         pm.getMenu().add(0, 14, 0, "Do…");
+        pm.getMenu().add(0, 31, 0, "Schedules\u2026");
         pm.getMenu().add(0, 15, 0, "Activity log");
         pm.getMenu().add(0, 16, 0, "Connections…");
         pm.getMenu().add(0, 28, 0, "Change or create apps (GitHub)\u2026");
@@ -2586,6 +2608,7 @@ public class MainActivity extends Activity {
             else if (id == 12) manualBuy();
             else if (id == 13) manualDelete();
             else if (id == 14) manualDo();
+            else if (id == 31) show("schedules");
             else if (id == 15) showActivity();
             else if (id == 16) showConnections();
             else if (id == 20) showUpdates();
@@ -2600,7 +2623,7 @@ public class MainActivity extends Activity {
             else if (id == 29) build().showSetup();
             else if (id == 30) showHands();
             else if (id == 1) showThemed(themedDialog("Not yet").setView(wrap(withText(NOT_YET))).setPositiveButton("OK", null));
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.6 (UNTESTED on a device).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7 (UNTESTED on a device).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
@@ -3078,13 +3101,13 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private LinearLayout.LayoutParams pillParams() {
+    LinearLayout.LayoutParams pillParams() {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
         p.leftMargin = dp(4);
         return p;
     }
 
-    private TextView pill(String label, boolean active) {
+    TextView pill(String label, boolean active) {
         TextView t = new TextView(this);
         t.setText(label);
         t.setTextSize(13);
@@ -3136,7 +3159,7 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    private GradientDrawable goldFill() {
+    GradientDrawable goldFill() {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{c("#F3D27A"), c(GOLD), c("#B8902E")});
         g.setCornerRadius(dp(12));
         g.setStroke(dp(1), th.night ? c("#FFE9A8") : c("#A8842A"));
@@ -3155,7 +3178,7 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private GradientDrawable rounded(int fill, int stroke, float radiusDp) {
+    GradientDrawable rounded(int fill, int stroke, float radiusDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
         g.setCornerRadius(dp(radiusDp));
@@ -3211,7 +3234,7 @@ public class MainActivity extends Activity {
         dialogs.add(d);
         d.setOnDismissListener(x -> dialogs.remove(d));
         d.setOnShowListener(x -> {
-            if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(rounded(th.dialogBg, c(GOLD), 14));
+            if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(dialogBackground());
             for (int w : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
                 Button btn = d.getButton(w);
                 if (btn != null) btn.setTextColor(th.dialogAccent);
@@ -3219,6 +3242,25 @@ public class MainActivity extends Activity {
         });
         d.show();
         return d;
+    }
+
+    /**
+     * v0.7: Great Source AI's lock-screen background spectrum (with the peach finish) as a drawable. Radius 0 is the window;
+     * with a radius it is a dialog: the same spectrum under a soft wash so text stays readable, with a gold rim.
+     */
+    GradientDrawable skyDrawable(float radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, th.sky);
+        g.setColors(th.sky, th.skyPos);
+        if (radiusDp > 0) { g.setCornerRadius(dp(radiusDp)); g.setStroke(dp(1), c(GOLD)); }
+        return g;
+    }
+
+    /** A dialog window background: the spectrum plus the wash that keeps text readable. */
+    android.graphics.drawable.Drawable dialogBackground() {
+        GradientDrawable wash = new GradientDrawable();
+        wash.setColor(th.dialogScrim); wash.setCornerRadius(dp(14)); wash.setStroke(dp(1), c(GOLD));
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{skyDrawable(14), wash});
+        return ld;
     }
 
     LinearLayout dialogBox() {
@@ -3250,7 +3292,7 @@ public class MainActivity extends Activity {
         return m;
     }
 
-    private TextView label(LinearLayout parent, String s) {
+    TextView label(LinearLayout parent, String s) {
         TextView l = new TextView(this);
         l.setText(s);
         l.setTextColor(th.dialogAccent);

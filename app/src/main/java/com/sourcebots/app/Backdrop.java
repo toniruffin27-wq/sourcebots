@@ -37,7 +37,7 @@ public class Backdrop extends Drawable {
         cache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(cache);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setShader(new LinearGradient(0, 0, 0, h, t.baseTop, t.baseBottom, Shader.TileMode.CLAMP));
+        p.setShader(new LinearGradient(0, 0, 0, h, t.sky, t.skyPos, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
         float r = Math.max(w, h);
         p.setShader(new RadialGradient(w * 0.15f, h * 0.2f, r * 0.6f, t.hazeA, 0x00000000, Shader.TileMode.CLAMP));
