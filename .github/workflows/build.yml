@@ -38,7 +38,7 @@ jobs:
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/DialogueLogic.java tests/DialogueLogicTest.java
           java -cp /tmp/ut com.sourcebots.app.DialogueLogicTest
           curl -fsSL -o /tmp/json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
-          javac -d /tmp/ut -cp /tmp/json.jar app/src/main/java/com/sourcebots/app/DialogueStream.java tests/DialogueStreamTest.java
+          javac -d /tmp/ut -cp /tmp/ut:/tmp/json.jar app/src/main/java/com/sourcebots/app/DialogueStream.java tests/DialogueStreamTest.java
           java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.DialogueStreamTest
           TZ=America/New_York java -cp /tmp/ut com.sourcebots.app.SchedLogicTest
           TZ=UTC java -cp /tmp/ut com.sourcebots.app.SchedLogicTest
