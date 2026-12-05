@@ -1,3 +1,7 @@
+# HISTORICAL — superseded by Great Source AI v1.0.6 (versionCode 22)
+
+This note describes v1.0.3 only. Do not treat it as current. The paid OpenRouter video path described below was off by default at the time. It was removed on 5 Dec 2026 at Kate's request. Kate chose free clips: on-device slow zoom and pan (Ken Burns) from pictures, which arrived in v1.0.5 and is the only video option from v1.0.6.
+
 # Great Source AI v1.0.3 — UNTESTED ON DEVICE
 
 Built 29 Nov 2026, about 4:20 PM America/New_York, from `/workspace/android-chat-v2`.

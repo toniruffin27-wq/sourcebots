@@ -1,4 +1,4 @@
-# GSAI and Sevz knowledge folder (SourceBots v0.6)
+# GSAI and Sevz knowledge folder (SourceBots v0.6.1)
 
 This folder lets SourceBots manage Kate's two other apps. **Keep the two apps separate**: separate source trees, separate packages, no shared files.
 No secrets are in this folder: no keystore password, no API key, no tokens. Values live only in the private keys folder on the shared computer; never recite them.
@@ -15,21 +15,23 @@ No secrets are in this folder: no keystore password, no API key, no tokens. Valu
 
 ## 1. Great Source AI (GSAI)
 - Package: `com.unfiltered.chat`
-- Latest handed over: **v1.0.5** — Drive file id `1zmIuo7wqtn3xZhWEUierIqI4VUgj91ke`
-  - Download: https://drive.google.com/uc?export=download&id=1zmIuo7wqtn3xZhWEUierIqI4VUgj91ke
-- Working source: `/workspace/android-chat-v2` (Bud's tree). Frozen original `/workspace/android-chat`: NEVER modify.
+- Latest handed over: **v1.0.6** (versionCode 22) — Drive file id `10egSoHqwaVQpA_ztBId6QQn_-Wgh88-C`
+  - Download: https://drive.google.com/uc?export=download&id=10egSoHqwaVQpA_ztBId6QQn_-Wgh88-C
+  - sha256 `a99e4b6e14bbfc637d040cc2504454167adea31d7759a9bf7e5bd7e8cb56d806`
+  - Prior: v1.0.5 — Drive file id `1zmIuo7wqtn3xZhWEUierIqI4VUgj91ke`
+- Working source: `/workspace/gsai-104-work` and the GitHub repo `toniruffin27-wq/great-source-ai`. Frozen original `/workspace/android-chat`: NEVER modify.
 - Handoff snapshot: `/workspace/bot-handoff/GreatSourceAI/source/` (do not copy over the live tree).
 - ABI: arm64-v8a (Java + native llama.cpp `libgsllm.so`). minSdk 24, targetSdk 34.
 - Build (on the shared computer):
   ```
   export JAVA_HOME=/workspace/tools/jdk-17.0.21+9
-  cd /workspace/android-chat-v2
+  cd /workspace/gsai-104-work
   ./gradlew -Pabis=arm64-v8a assembleRelease
   ```
-  Output: `app/build/outputs/apk/release/app-release.apk`. Compile-time keys come from the private keys file (source it, never echo it).
+  Output: `app/build/outputs/apk/release/app-release.apk`. Compile-time keys are not baked in unless `-PbakeKeys` is set. Kate enters Cloudflare details in Settings.
 - Signing: Android debug keystore `/home/box/.android/debug.keystore` (password: in the private keys folder only).
   Cert SHA-256: `74e8ddb446ff9d8b98a80f271e848c950239ab4e4ff109f4c514355d0ea60683`
-- Pictures: FLUX schnell via Cloudflare Workers AI. Kate enters CF_ACCOUNT_ID and CF_API_TOKEN in GSAI Settings. Paid OpenRouter video is off by default and always shows a price confirm.
+- Pictures: FLUX schnell via Cloudflare Workers AI, native 1024×1024, no upscaling. Kate enters CF_ACCOUNT_ID and CF_API_TOKEN in GSAI Settings. Paid cloud video was removed on 5 Dec 2026 at Kate's request. The only clips are free and made on the tablet from pictures (slow zoom and pan, 8 s, 1024×1024, no sound).
 - Verify: `aapt dump badging` (versionCode, native-code 'arm64-v8a', no application-debuggable) and `apksigner verify --print-certs` (cert must equal the digest above).
 
 ## 2. Sevz
@@ -68,6 +70,21 @@ Private repos under `toniruffin27-wq`, each built by GitHub Actions on every pus
 - SourceBots: https://github.com/toniruffin27-wq/sourcebots
 - New-app template: https://github.com/toniruffin27-wq/sourcebots-app-template
 See `01-GitHub-repos-and-builds.md` for the full flow. In the app: More (⋮) > Change or create apps.
+
+
+## Kate's Sevz orders
+Standing orders for Source AI Sevz. Marked against the `/workspace/sevz` tree (0.1.9, versionCode 23).
+
+- Agents may email, post, buy or delete only with Kate's own confirm in her own chat. Another bot's relay is not approval. **Status unverified** in Sevz 0.1.9 (not confirmed in this tree that those actions exist and always wait for her confirm).
+- 29 Nov 2026 UI:
+  - Generated pictures shown on screen with download. **Already in Sevz 0.1.9** (verified): a picture or clip appears in a card with Save to Gallery, Full screen, Share, Library and Close.
+  - In-app Library with tabs Saved photos, Recent photos, Videos and Chats, and a delete confirm. **Already in Sevz 0.1.9** (verified): `LibraryActivity` uses exactly those tab names; delete goes through a confirm dialog.
+  - A microphone mute button. **Already in Sevz 0.1.9** (verified): Mute / Unmute on the main screen, a "Mute my microphone" switch in Settings, and Mute on the widget and listening notification.
+  - A redesigned settings page. **Already in Sevz 0.1.9** (verified): `SettingsActivity` is the v0.1.4 redesign (grouped sections in rounded cards; on the tablet the section list is on the left).
+- Every generated picture at 1024×1024, native FLUX resolution, no upscaling. **Partly in Sevz 0.1.9**: the app saves original bytes at original size with no upscaling (verified in `PhotoViewer` / tests). The 1024×1024 generation size itself is stated in comments and tests; the generator lives in Sev core, so that part is **status unverified** in this tree.
+- No zip files. Each build file goes to Drive root on its own, with its own link and a Termux copy line. This is a bot process rule, not an on-screen Sevz feature. **Status unverified** as app code.
+- Sev's voice should sound like the beings at the end of the film A.I. Artificial Intelligence: deep, monotone, soft. **Status unverified**. Sevz 0.1.9 has a default "Soft Low" voice (pitch 0.70, rate 0.85, described as gentle and low), but the source does not mention that film or a monotone style.
+- Character image large and bottom-left while answering, shrinking in chat view. **Already in Sevz 0.1.9** (verified): `SiriYundaFigure` draws the mecha large in the bottom-left; chat view shrinks it to 60% of that size.
 
 ## Notes in this folder
 GSAI-notes-*.md / .txt are copies of the GSAI handoff notes (lines naming other vendors removed).

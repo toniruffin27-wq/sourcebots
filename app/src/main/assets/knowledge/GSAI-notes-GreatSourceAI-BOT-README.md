@@ -6,86 +6,89 @@ Handoff for Kate's teammate bots so you can continue running and rebuilding this
 
 - App name: Great Source AI
 - Package: `com.unfiltered.chat`
-- Latest: versionName `1.0.3`, versionCode `19` (**UNTESTED ON DEVICE**), **release** build (not debuggable; R8 minify and resource shrink on)
-- Prior handoffs: `1.0.2` / 18, `1.0.1` / 17, `1.0.0` / 16, and `0.5.0` / 15 (also UNTESTED)
+- Latest: versionName `1.0.6`, versionCode `22` (**UNTESTED ON DEVICE**), **release** build (not debuggable; R8 minify and resource shrink **off**)
+- Drive file id `10egSoHqwaVQpA_ztBId6QQn_-Wgh88-C`
+  - Download: https://drive.google.com/uc?export=download&id=10egSoHqwaVQpA_ztBId6QQn_-Wgh88-C
+  - 7,738,746 bytes, sha256 `a99e4b6e14bbfc637d040cc2504454167adea31d7759a9bf7e5bd7e8cb56d806`
+  - GitHub Release `v1.0.6-3` from commit 53922cf
+- Built from `/workspace/gsai-104-work` and now the GitHub repo `toniruffin27-wq/great-source-ai`
+- Prior handoffs: `1.0.5` / 21, `1.0.4` FIX2, `1.0.3` / 19, `1.0.2` / 18, `1.0.1` / 17, `1.0.0` / 16, and `0.5.0` / 15 (also UNTESTED)
 - ABI: arm64-v8a (Java plus native llama.cpp `libgsllm.so`)
 - minSdk 24, targetSdk 34
-- Latest APK in this folder: `GreatSourceAI-v1.0.3-UNTESTED-ON-DEVICE.apk`
-  - 7,699,470 bytes
-  - sha256 `12573874ef003d397a3aabe24d137e1f4703123be943f83623712d3a131ce001`
-  - apksigner v2 Verifies; same cert as v1.0.2 / v1.0.1 / v1.0.0 / v0.5.0 / v4.4–v4.8 (SHA-256 `74e8ddb446ff9d8b98a80f271e848c950239ab4e4ff109f4c514355d0ea60683`)
+- v1.0.4 FIX2: fixed a theme crash from a bad 10-digit color in the day theme (`#F2FFFFFFF0` on the composer background, which `Color.parseColor` rejects). R8 was turned off in that fix and stays off.
+- v1.0.5: free on-device clips from pictures (slow zoom and pan, 8 s, 1024×1024). Compile-time keys are not baked in unless `-PbakeKeys` is set.
+- v1.0.6 (5 Dec 2026, at Kate's request): paid cloud video was removed entirely (the video model picker, catalog fetch, and price-confirm call). The free on-device clips are the only video option.
+- Certificate SHA-256 (same as v1.0.5 back through v4.4): `74e8ddb446ff9d8b98a80f271e848c950239ab4e4ff109f4c514355d0ea60683`
 - This APK was not tested on a device or emulator. Treat it and any unverified rebuild as **UNTESTED ON DEVICE**.
 
-Kate's rule (29 Nov 2026): **no zip files**. Do not create or upload a source zip. Upload APKs as standalone files and keep README/status as plain `.md`.
+Kate's rule (29 Nov 2026): **no zip files**. Do not create or upload a source archive. Upload APKs as standalone files and keep README/status as plain `.md`.
 
-Source is a plain folder, not a zip:
+Source is a plain folder. Do not pack a source archive.
 
-- Box (full v1.0.0 snapshot, including llama.cpp): `/workspace/bot-handoff/GreatSourceAI/source/` — the knowledge pack file in that snapshot was updated to the v1.0.3 pack; other snapshot files remain v1.0.0.
-- Current knowledge pack also at `/workspace/bot-handoff/GreatSourceAI/mui_knowledge.txt` and in the live tree.
-- Drive (reduced: app sources + Gradle only): `GreatSourceAI-ForBots/source/` — see `source/SOURCE-NOTE.md`.
-- Do not copy this snapshot over the live tree.
+- Live tree: `/workspace/gsai-104-work` and GitHub `toniruffin27-wq/great-source-ai` (this is v1.0.6).
+- Frozen original: `/workspace/android-chat` — **never modify it**.
+- Older handoff snapshot: `/workspace/bot-handoff/GreatSourceAI/source/` — do not copy this snapshot over the live tree.
+- Current knowledge pack is in the live tree (`app/src/main/assets/mui_knowledge.txt`) and in SourceBots' knowledge folder.
 
-Notes in this folder: `V103-STATUS.md`, `V102-STATUS.md`, `V101-STATUS.md`, `V100-STATUS.md`, `V050-STATUS.md`, `scope-list.md`, `source/SOURCE-NOTE.md`.
+The v1.0.2 and v1.0.3 status notes are historical; they were superseded by v1.0.6.
 
-Sevz: current version 0.1.6 (vc 20), 1024x1024 pictures, no upscaling, separate app. GSAI keeps the same FLUX picture path and in-chat plasma card in its own code (no shared files).
+Sevz: current version 0.1.9 (vc 23), 1024x1024 pictures, no upscaling, separate app. GSAI keeps the same FLUX picture path and in-chat card in its own code (no shared files).
 
 ## Live trees on this box
 
-- Working copy: `/workspace/android-chat-v2` — do your work here, or on another copy you make. This is v1.0.3.
-- Frozen original: `/workspace/android-chat` — **never modify it**. Leave it byte-identical. Rechecked after the v1.0.3 build: 2702 hashes matched `original-manifest.sha256`.
-- Release APKs (do not overwrite): `/workspace/android-chat-v2-notes/release/` including `GreatSourceAI-v1.0.3-UNTESTED-ON-DEVICE.apk`
+- Working copy: `/workspace/gsai-104-work` — do your work here, or on another copy you make. This is v1.0.6. The same tree is the GitHub repo `toniruffin27-wq/great-source-ai`.
+- Frozen original: `/workspace/android-chat` — **never modify it**. Leave it byte-identical.
+- Older working copy `/workspace/android-chat-v2` is the v1.0.3 tree; do not treat it as current.
+- Release APKs (do not overwrite earlier files). GitHub Actions publishes a signed APK on every push to `main`.
 
-Keep the 0110 lock hashing scheme (SHA-256). The compile-time default hash stays as the fallback until Kate changes the code in-app (`lockHash` pref). Do not print the hash or the code.
+Keep the SHA-256 lock hashing scheme. The compile-time default hash stays as the fallback until Kate changes the code in-app (`lockHash` pref). Do not print the hash or the code.
 
-## What's in v1.0.3
+## What's in v1.0.6
 
-Keeps everything from v1.0.2, including FLUX.1 schnell pictures (native 1024×1024, no upscaling, plasma card, Pictures/GreatSourceAI, MUI `generate_picture`).
+Keeps FLUX.1 schnell pictures (native 1024×1024, no upscaling, in-chat card, Pictures/GreatSourceAI, MUI `generate_picture`).
 
-- Retired the leftover direct-vendor chat option and its Settings section, key pref, dedicated call path, model picker row, and matching allowlist host. Saved chat prefs that still pointed at that vendor fall back to the default model (`nvidia/nemotron-3-ultra-550b-a55b:free`).
-- Persona keeps the Jarvis spirit and is now worded "candid and direct".
-- Default video model is empty: video generation is **opt-in**. OpenRouter's video catalog (`GET https://openrouter.ai/api/v1/videos/models`, 29 Nov 2026) listed 30 models and **none were free**. Kate must pick a model in Settings; each clip still shows the price and asks before anything is made. If she later opts in, documented non-retired examples from that same catalog include `tbc/mischief-1` at $0.005/sec (480p) / $0.01/sec (720p), `heygen/heygen-video-1` at $0.02/sec (480p in the API; the collection page said from $0.01/second), and `google/veo-3.1-lite` at $0.03/sec (720p, no audio).
-- Paid-model confirm logic stays for other paid models (`:free` / `local/` / `auto/` remain the free/local/auto exceptions).
-- Release build: `debuggable=false`, R8 minify and resource shrink on, PNG crunch on, signed with the same cert so it can install over v1.0.1 / v1.0.2. Safe speed work only (see `V103-STATUS.md`). Confirm taps, hard pauses, and Settings toggles were not removed.
-- Knowledge pack updated for v1.0.3. No zip.
+- **Paid cloud video was removed on 5 Dec 2026 at Kate's request.** There is no video model picker, no catalog fetch, and no price-confirm cloud video call. The only clips are free and made on the tablet from pictures (slow zoom and pan, 1-second crossfades, 8 s, 1024×1024, 30 fps, no sound), saved to Movies/GreatSourceAI. Always call this an animated clip made from pictures, not true AI video.
+- v1.0.4 FIX2 fixed a theme crash caused by a bad 10-digit color and turned R8 off. R8 minify and resource shrink stay off in v1.0.6. `debuggable=false`, PNG crunch on, signed with the same cert so it can install over earlier official builds.
+- Compile-time API keys are not baked in unless you pass `-PbakeKeys`. Kate pastes Cloudflare details in Settings.
+- Confirm taps, hard pauses, and Settings toggles were not removed.
+- Knowledge pack updated for v1.0.6.
 
-v1.0.1 features (whole-web search, MUI keys/lock, password-field typing after confirm) and the v1.0.0 UI remain.
+v1.0.1 features (whole-web search, MUI keys/lock, password-field typing after confirm) and the v1.0.0 UI remain. Paid-model confirm logic stays for other paid chat/picture models (`:free` / `local/` / `auto/` remain the free/local/auto exceptions).
 
 ## Signing — same key must be used for updates
 
-- v1.0.3 is a release build signed with the same Android debug keystore as v1.0.2, v1.0.1, v1.0.0, v0.5.0, and v4.4–v4.8.
-- Handoff copy (mode 600): `/workspace/bot-handoff/GreatSourceAI/keys/debug.keystore`
-- This is a copy of `/home/box/.android/debug.keystore` (same certificate). Release signing in `app/build.gradle` points at that keystore.
-- Use this same keystore for any update APK so Kate can install over the existing app. Do not create a new signing key.
+- v1.0.6 is a release build signed with the same Android debug keystore as v1.0.5 back through v4.4.
+- GitHub Actions signs with the repo's signing secrets (the same certificate). Local builds on this box use `/home/box/.android/debug.keystore`.
+- Cert SHA-256 must be `74e8ddb446ff9d8b98a80f271e848c950239ab4e4ff109f4c514355d0ea60683`.
+- Use this same key so Kate can install over the existing app. Do not create a new signing key.
 
 ## API keys
 
-- The build reads `OPENROUTER_API_KEY` into `BuildConfig.PRESET_API_KEY`, and `CF_ACCOUNT_ID` / `CF_API_TOKEN` into the FLUX presets when those env vars are set. They were not set for the v1.0.3 build (preset lengths 0). Kate can paste them in Settings.
-- OpenRouter value is in `/workspace/bot-handoff/GreatSourceAI/keys/api-keys.env` (mode 600). Source it when building (see below).
+- By default v1.0.6 does **not** bake keys into the APK. Only if you pass `-PbakeKeys` does the build read `OPENROUTER_API_KEY`, `CF_ACCOUNT_ID` and `CF_API_TOKEN` into BuildConfig. Kate can paste them in Settings.
 - Do not change or rotate keys. **Never print values in chat, logs, or commits.** Report missing Cloudflare vars by name only.
 
 ## How to rebuild on this box
 
 JDK 17 is not on the default PATH. SDK 34, NDK 26.3.11579264, CMake 3.22.1, build-tools 34.0.0, Gradle 8.7.
 
+The usual way is a push to `main` on `toniruffin27-wq/great-source-ai`; GitHub Actions builds and publishes a signed APK.
+
+Local rebuild on this box:
+
 ```bash
 . /workspace/tools/env.sh
 
-# compile-time keys (do not echo this file)
-set -a
-. /workspace/bot-handoff/GreatSourceAI/keys/api-keys.env
-set +a
-# optional: export CF_ACCOUNT_ID and CF_API_TOKEN before assemble if baking them in
-
-cd /workspace/android-chat-v2
+cd /workspace/gsai-104-work
 # If local.properties is missing:
 #   echo 'sdk.dir=/workspace/tools/android-sdk' > local.properties
 
 /workspace/tools/gradle-8.7/bin/gradle -Pabis=arm64-v8a assembleRelease
+# do not pass -PbakeKeys unless Kate asked to bake keys in
 ```
 
-Output: `/workspace/android-chat-v2/app/build/outputs/apk/release/app-release.apk`
+Output: `/workspace/gsai-104-work/app/build/outputs/apk/release/app-release.apk`
 
-Confirm `aapt dump badging` shows `versionCode` 19, `versionName` 1.0.3, `native-code: 'arm64-v8a'`, and no `application-debuggable`. Then `apksigner verify --print-certs` (cert SHA-256 must match the digest above). Label the APK **UNTESTED ON DEVICE**. Write a new versioned filename; do not overwrite earlier release files. Do not pack a source zip.
+Confirm `aapt dump badging` shows `versionCode` 22, `versionName` 1.0.6, `native-code: 'arm64-v8a'`, and no `application-debuggable`. Then `apksigner verify --print-certs` (cert SHA-256 must match the digest above). Label the APK **UNTESTED ON DEVICE**. Write a new versioned filename; do not overwrite earlier release files. Upload each file on its own; do not pack a source archive.
 
 ## How the app is installed
 
