@@ -104,6 +104,7 @@ public class MainActivity extends Activity {
     private boolean locked = true;
     private long stoppedAt = 0;
     private String pendingReminder = null, pendingSchedBot = null;
+    private boolean pendingPayments = false;   // v0.7.7
     FloatWindows floats;   // v0.7.3: floating windows (replies, references, pictures, pages)
     private FrameLayout frame, callView;   // v0.7.2: the full-screen call view sits under the lock
     private TextView callStatus, callHeard, callSaid, callBrain, callName;
@@ -156,6 +157,7 @@ public class MainActivity extends Activity {
         show(b != null ? b.getString("screen", "chat") : "chat");
         pendingReminder = getIntent().getStringExtra("reminder");
         pendingSchedBot = getIntent().getStringExtra("schedBot");
+        pendingPayments = getIntent().getBooleanExtra("openPayments", false);   // v0.7.7
         if (b == null) takeShare(getIntent());
         pendingOpenCall = getIntent().getBooleanExtra("openCall", false);
         CallService.listener = callListener;
@@ -193,6 +195,7 @@ public class MainActivity extends Activity {
         setIntent(i);
         if (i.getStringExtra("reminder") != null) { pendingReminder = i.getStringExtra("reminder"); showLock(); }
         if (i.getStringExtra("schedBot") != null) { pendingSchedBot = i.getStringExtra("schedBot"); showLock(); }
+        if (i.getBooleanExtra("openPayments", false)) { pendingPayments = true; showLock(); }   // v0.7.7: payments open only after the app lock
         if (takeShare(i)) showLock();   // shared text always goes through the app lock first
         if (i.getBooleanExtra("openCall", false)) { pendingOpenCall = true; if (!locked) unlockedCall(); }
     }
@@ -432,6 +435,7 @@ public class MainActivity extends Activity {
         offerShare();
         String sb = pendingSchedBot;
         pendingSchedBot = null;
+        if (pendingPayments) { pendingPayments = false; new PayUi(this).show(); }
         if (sb != null) { Store.Bot b = store.bot(sb); if (b != null) openBot(b); }
         String id = pendingReminder;
         pendingReminder = null;
@@ -2897,6 +2901,7 @@ public class MainActivity extends Activity {
         pm.getMenu().add(0, 32, 0, "Floating windows\u2026");
         pm.getMenu().add(0, 33, 0, "Helper bubble (over other apps)\u2026");
         pm.getMenu().add(0, 34, 0, "Secure hand-over (logins and cards)\u2026");
+        pm.getMenu().add(0, 35, 0, "Payments (recurring, PIN)\u2026");
         pm.getMenu().add(0, 1, 0, "What works and what's not yet");
         pm.getMenu().add(0, 2, 0, "About SourceBots");
         pm.setOnMenuItemClickListener(it -> {
@@ -2923,8 +2928,9 @@ public class MainActivity extends Activity {
             else if (id == 32) showFloatMenu();
             else if (id == 33) showHelper();
             else if (id == 34) openVault(null, null);
+            else if (id == 35) new PayUi(this).show();
             else if (id == 1) show("works");
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.6 (UNTESTED on a device).\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.7 (UNTESTED on a device).\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();

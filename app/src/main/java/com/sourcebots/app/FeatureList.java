@@ -5,7 +5,7 @@ public class FeatureList {
     public static final String BUILT = "built";
     public static final String DOABLE = "doable";
     public static final String DECLINED = "declined";
-    public static final String VERSION = "0.7.6";
+    public static final String VERSION = "0.7.7";
 
     public static final class Item {
         public final String name, status, api, note;
@@ -91,6 +91,9 @@ public class FeatureList {
         i("Secure hand-over panel for logins and cards", BUILT,
             "a FLAG_SECURE Activity, Android Keystore (AES-GCM), ClipboardManager (sensitive clip, cleared after 45 s)",
             "Logins and cards are encrypted on this tablet. Bots only see placeholders like {{login:netflix}}. You copy a value yourself, or a connection you wrote fills it in after you confirm."),
+        i("Recurring payments with a PIN", BUILT,
+            "PBKDF2WithHmacSHA256 (salted PIN hash), AlarmManager, NotificationManager, a Buy connection over INTERNET",
+            "One merchant per rule, a cap per payment, weekly or monthly. Runs by itself only for a rule you confirmed with your payment PIN. Over the cap, a different merchant or a 2FA step stops and waits for your tap. Not a certified payment system."),
         i("App lock", BUILT,
             "in-app lock; WindowManager.LayoutParams.FLAG_SECURE",
             "A lock screen after 30 seconds in the background. Screenshots are blocked while it is locked. The Helper bubble hides while it is showing."),
@@ -212,9 +215,12 @@ public class FeatureList {
         i("Installing anything on this tablet by itself", DECLINED,
             "REQUEST_INSTALL_PACKAGES is only used after you tap Install",
             "You tap Install, then Android's installer asks again."),
-        i("Paying for something by itself", DECLINED,
-            "no Play Billing; a card is used only when you confirm",
-            "SourceBots never pays without your tap. Paid models are used only if you switch them on."),
+        i("Paying without a rule you confirmed with your payment PIN", DECLINED,
+            "no Play Billing; payments run only from a PIN-confirmed rule",
+            "Bots can't create, change or run payment rules. Anything over the cap, to another merchant, or that asks for 2FA or a one-time code waits for your tap. Paid models are used only if you switch them on."),
+        i("Answering a 2FA or one-time-code step for you", DECLINED,
+            "not possible from an app, and not wanted",
+            "A payment that hits a verification step stops. You finish it with the merchant yourself."),
         i("Scheduled jobs that buy, delete, install, use Hands or build apps by themselves", DECLINED,
             "app policy (AlarmManager still runs only the jobs that are allowed to run alone)",
             "Those actions wait for your tap. Email, Post and Do can run by themselves from a schedule."),

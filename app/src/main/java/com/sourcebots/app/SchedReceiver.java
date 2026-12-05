@@ -14,6 +14,7 @@ public class SchedReceiver extends BroadcastReceiver {
             if (id != null) Sched.onAlarm(ctx, id);
         } else if (Intent.ACTION_TIME_CHANGED.equals(a) || Intent.ACTION_TIMEZONE_CHANGED.equals(a)) {
             Sched.rescheduleAll(ctx, false);
+            try { PayRun.rescheduleAll(ctx); } catch (Exception ignored) {}
         } else if ("android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED".equals(a)) {
             Sched.rescheduleAll(ctx, false);
         }

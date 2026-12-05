@@ -56,6 +56,7 @@
         <service android:name=".CallService" android:exported="false" android:foregroundServiceType="microphone" />
         <receiver android:name=".InstallReceiver" android:exported="false" />
         <receiver android:name=".TermuxResultReceiver" android:exported="false" />
+        <receiver android:name=".PayReceiver" android:exported="false" />
         <service android:name=".HandsService" android:label="@string/hands_label" android:exported="false"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>

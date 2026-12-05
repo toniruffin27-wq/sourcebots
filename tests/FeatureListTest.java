@@ -12,7 +12,7 @@ public class FeatureListTest {
         eq(FeatureList.count(FeatureList.BUILT) + FeatureList.count(FeatureList.DOABLE) + FeatureList.count(FeatureList.DECLINED),
                 FeatureList.ALL.length, "all items have a known status");
 
-        boolean vault = false, chat = false, voice = false, helper = false, hands = false, sched = false, share = false, drive = false, email = false, lock = false, clip = false;
+        boolean pay = false, vault = false, chat = false, voice = false, helper = false, hands = false, sched = false, share = false, drive = false, email = false, lock = false, clip = false;
         boolean attach = false, stream = false, tasks = false, widgets = false, push = false, vision = false, ocrPick = false;
         boolean autogrant = false, passwords = false, secure = false, banks = false, ocrOverlay = false, autoinstall = false, card = false, wake = false, buildTab = false, bgLoc = false, bypass = false, sms = false;
         for (FeatureList.Item it : FeatureList.ALL) {
@@ -33,6 +33,7 @@ public class FeatureListTest {
                 if (it.name.toLowerCase().startsWith("email")) email = true;
                 if (it.name.toLowerCase().equals("app lock")) lock = true;
                 if (blob.contains("hand-over") && blob.contains("keystore") && blob.contains("flag_secure")) vault = true;
+                if (blob.contains("pbkdf2") && blob.contains("not a certified payment system")) pay = true;
                 if (blob.contains("mediacodec")) clip = true;
             }
             if (FeatureList.DOABLE.equals(it.status)) {
@@ -60,6 +61,7 @@ public class FeatureListTest {
             }
         }
         ok(vault, "built has the hand-over panel");
+        ok(pay, "built has PIN payments with the plain disclaimer");
         ok(chat && voice && helper && hands && sched && share && drive && email && lock && clip, "built coverage " + chat + voice + helper + hands + sched + share + drive + email + lock + clip);
         ok(attach && stream && tasks && widgets && push && vision && ocrPick, "doable coverage");
         ok(autogrant && passwords && secure && banks && ocrOverlay && autoinstall && card && wake && buildTab && bgLoc && bypass && sms, "declined coverage");

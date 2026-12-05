@@ -18,7 +18,7 @@ public class ReminderReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent i) {
         Biz biz = new Biz(ctx.getFilesDir());
-        if (Intent.ACTION_BOOT_COMPLETED.equals(i.getAction()) || "android.intent.action.MY_PACKAGE_REPLACED".equals(i.getAction())) { scheduleAll(ctx, biz); return; }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(i.getAction()) || "android.intent.action.MY_PACKAGE_REPLACED".equals(i.getAction())) { scheduleAll(ctx, biz); try { PayRun.rescheduleAll(ctx); } catch (Exception ignored) {} return; }
         if (DAILY.equals(i.getAction())) { daily(ctx); scheduleDaily(ctx); return; }
         String id = i.getStringExtra("id");
         for (JSONObject r : Biz.list(biz.reminders)) if (r.optString("id").equals(id) && !r.optBoolean("done")) notify(ctx, biz, r);
