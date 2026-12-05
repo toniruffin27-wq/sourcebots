@@ -27,12 +27,14 @@ jobs:
         env:
           NEEDS_NDK: "false"
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1" > /dev/null
-      - name: Unit tests (parsing, verification, diff, sealed box, hands, schedules)
+      - name: Unit tests (parsing, verification, diff, sealed box, hands, schedules, share, brain pill)
         run: |
-          javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/SealedBox.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java tests/BuildLogicTest.java tests/UpdateLogicTest.java tests/HandsLogicTest.java tests/SchedLogicTest.java
+          javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/SealedBox.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/ShareLogic.java app/src/main/java/com/sourcebots/app/BrainCycle.java tests/ShareLogicTest.java tests/BrainCycleTest.java tests/BuildLogicTest.java tests/UpdateLogicTest.java tests/HandsLogicTest.java tests/SchedLogicTest.java
           java -cp /tmp/ut com.sourcebots.app.BuildLogicTest
           java -cp /tmp/ut com.sourcebots.app.UpdateLogicTest
           java -cp /tmp/ut com.sourcebots.app.HandsLogicTest
+          java -cp /tmp/ut com.sourcebots.app.ShareLogicTest
+          java -cp /tmp/ut com.sourcebots.app.BrainCycleTest
           TZ=America/New_York java -cp /tmp/ut com.sourcebots.app.SchedLogicTest
           TZ=UTC java -cp /tmp/ut com.sourcebots.app.SchedLogicTest
       - name: Signing key from secrets

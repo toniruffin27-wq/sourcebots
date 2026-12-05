@@ -109,6 +109,8 @@ public class MainActivity extends Activity {
     private boolean locked = true;
     private long stoppedAt = 0;
     private String pendingReminder = null, pendingSchedBot = null;
+    private String pendingShare = null;   // v0.7.1: text shared from another app, waiting for the lock + bot picker
+    private String shareDraft = null;     // v0.7.1: draft to drop in the box of a bot created from the share picker
     private SchedUi schedUi;
     SchedUi sched() { if (schedUi == null) schedUi = new SchedUi(this); return schedUi; }
     private static boolean sSkipLockOnce = false;
@@ -153,6 +155,7 @@ public class MainActivity extends Activity {
         show(b != null ? b.getString("screen", "chat") : "chat");
         pendingReminder = getIntent().getStringExtra("reminder");
         pendingSchedBot = getIntent().getStringExtra("schedBot");
+        if (b == null) takeShare(getIntent());
         Sched.onChange = () -> ui.post(this::schedChanged);
         if (sSkipLockOnce) { sSkipLockOnce = false; hideLock(); } else showLock();
     }
@@ -186,6 +189,61 @@ public class MainActivity extends Activity {
         setIntent(i);
         if (i.getStringExtra("reminder") != null) { pendingReminder = i.getStringExtra("reminder"); showLock(); }
         if (i.getStringExtra("schedBot") != null) { pendingSchedBot = i.getStringExtra("schedBot"); showLock(); }
+        if (takeShare(i)) showLock();   // shared text always goes through the app lock first
+    }
+
+    /** v0.7.1: pick shared text out of an intent from ShareActivity. Returns true when there is some. */
+    private boolean takeShare(Intent i) {
+        if (i == null) return false;
+        String t = ShareLogic.clean(i.getStringExtra(ShareLogic.EXTRA));
+        i.removeExtra(ShareLogic.EXTRA);
+        if (t.isEmpty()) return false;
+        pendingShare = t;
+        return true;
+    }
+
+    /** v0.7.1: after unlock, ask which bot gets the shared text. It lands in that bot's message box as a draft; nothing is sent. */
+    private void offerShare() {
+        final String text = pendingShare;
+        pendingShare = null;
+        if (text == null || text.isEmpty()) return;
+        if (store.bots.isEmpty()) {
+            showThemed(themedDialog("No bots yet").setView(dialogText("You shared some text, but there is no bot to send it to. Create a bot first and the text will wait in its message box as a draft. Nothing is sent until you tap SEND."))
+                    .setPositiveButton("Create a bot", (x, y) -> { shareDraft = text; editBot(null); })
+                    .setNegativeButton("Cancel", null));
+            return;
+        }
+        final List<Store.Bot> bots = new ArrayList<>(store.bots);
+        String[] names = new String[bots.size()];
+        for (int k = 0; k < names.length; k++) names[k] = bots.get(k).name;
+        showThemed(themedDialog("Send to which bot?").setItems(names, (x, which) -> {
+            openBot(bots.get(which));
+            input.setText(text);
+            input.setSelection(input.getText().length());
+            toast("Draft ready. Nothing is sent until you tap SEND.");
+        }).setNegativeButton("Cancel", null));
+    }
+
+    /** v0.7.1: one tap moves the global brain on (Free + tablet, Sev on tablet, Sevz core, Paid allowed). Paid still asks first. */
+    private void cycleBrain() {
+        final String from = Brain.mode(prefs);
+        final String to = BrainCycle.next(from);
+        if (BrainCycle.needsConfirm(from, to)) {
+            showThemed(themedDialog("Allow paid models?").setView(dialogText("Paid models cost money on your OpenRouter account every time a bot or a code change uses them. Free models and the tablet cost nothing. You can switch back anytime."))
+                    .setPositiveButton("Keep free", (x, y) -> setBrainMode(BrainCycle.declined()))
+                    .setNegativeButton("Allow paid", (x, y) -> setBrainMode("paid")));
+            return;
+        }
+        setBrainMode(to);
+    }
+
+    private void setBrainMode(String m) {
+        prefs.edit().putString("brainMode", m).apply();
+        brainPill.setText(Brain.label(prefs));
+        brainPill.setContentDescription("Brain: " + Brain.label(prefs) + ". Tap to switch, long-press for settings.");
+        String note = BrainCycle.explain(m);
+        if (current != null && !prefs.getString("brainMode:" + current.id, "").isEmpty()) note += " " + current.name + " has its own brain setting, so it keeps that.";
+        toast(note);
     }
 
     /** Lock covers everything (dialogs closed, screenshots blocked) until the code is right. */
@@ -210,6 +268,7 @@ public class MainActivity extends Activity {
 
     private void unlocked() {
         hideLock();
+        offerShare();
         String sb = pendingSchedBot;
         pendingSchedBot = null;
         if (sb != null) { Store.Bot b = store.bot(sb); if (b != null) openBot(b); }
@@ -273,7 +332,8 @@ public class MainActivity extends Activity {
         plus.setOnClickListener(v -> { haptic(v); editBot(null); });
         strip.addView(plus, pillParams());
         brainPill = pill("", false);
-        brainPill.setOnClickListener(v -> showSettings());
+        brainPill.setOnClickListener(v -> { haptic(v); cycleBrain(); });   // v0.7.1: one tap switches the brain
+        brainPill.setOnLongClickListener(v -> { showSettings(); return true; });
         strip.addView(brainPill, pillParams());
         root.addView(strip);
 
@@ -362,7 +422,7 @@ public class MainActivity extends Activity {
         content.removeAllViews();
         renderBotRow();
         brainPill.setText(Brain.label(prefs));
-        brainPill.setContentDescription("Brain: " + Brain.label(prefs) + ". Double-tap for settings.");
+        brainPill.setContentDescription("Brain: " + Brain.label(prefs) + ". Tap to switch, long-press for settings.");
         boolean chat = "chat".equals(s) && current != null;
         toolsBar.setVisibility(chat ? View.VISIBLE : View.GONE);
         inputBar.setVisibility(chat ? View.VISIBLE : View.GONE);
@@ -467,7 +527,8 @@ public class MainActivity extends Activity {
         msgs = store.messages(b.id);
         Sched.clearWaiting(getFilesDir(), b.id);
         prefs.edit().putString("currentBot", b.id).apply();
-        input.setText("");
+        input.setText(shareDraft != null ? shareDraft : "");
+        if (shareDraft != null) { input.setSelection(input.getText().length()); shareDraft = null; }
         show("chat");
     }
 
@@ -1122,6 +1183,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton(create ? "Create" : "Save", null).setNegativeButton("Cancel", null);
         if (!create) bld.setNeutralButton("Remove bot", null);
         final AlertDialog d = showThemed(bld);
+        if (create && shareDraft != null) d.setOnDismissListener(x -> { dialogs.remove(d); ui.post(() -> shareDraft = null); });   // cancelled: drop the shared draft
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String name = f[0].getText().toString().trim();
             if (name.isEmpty()) { f[0].setError("Give your bot a name"); f[0].requestFocus(); return; }
@@ -2623,7 +2685,7 @@ public class MainActivity extends Activity {
             else if (id == 29) build().showSetup();
             else if (id == 30) showHands();
             else if (id == 1) showThemed(themedDialog("Not yet").setView(wrap(withText(NOT_YET))).setPositiveButton("OK", null));
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7 (UNTESTED on a device).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.1 (UNTESTED on a device).\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
