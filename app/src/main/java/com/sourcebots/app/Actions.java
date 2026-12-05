@@ -45,8 +45,25 @@ final class Actions {
             case "BUY": return "Buy";
             case "DELETE": return "Delete";
             case "DO": return "Do";
+            case "APP_CHANGE": return "Change an app";
+            case "APP_CREATE": return "Create a new app";
+            case "APP_BUILD": return "Build an app";
+            case "APP_INSTALL": return "Install newest build";
+            case "APP_REVERT": return "Revert last app change";
+            case "PLAY_UPLOAD": return "Send to Play Store";
+            case "TERMUX": return "Run in Termux";
+            case "DRIVE": return "Google Drive";
+            case "GMAIL": return "Gmail";
+            case "CLIP": return "Picture \u2192 video clip";
+            case "KNOWLEDGE": return "GSAI and Sevz notes";
+            case "HANDS": return "Use the tablet (Hands)";
             default: return null;
         }
+    }
+
+    /** v0.6 tool actions: they open a SourceBots screen that has its own confirm. */
+    static boolean isTool(String t) {
+        switch (t) { case "APP_CHANGE": case "APP_CREATE": case "APP_BUILD": case "APP_INSTALL": case "APP_REVERT": case "PLAY_UPLOAD": case "TERMUX": case "DRIVE": case "GMAIL": case "CLIP": case "KNOWLEDGE": case "HANDS": return true; default: return false; }
     }
 
     static double num(String s) {

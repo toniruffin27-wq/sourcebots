@@ -76,6 +76,21 @@ final class AppLock extends FrameLayout {
         logo.setShadowLayer(12f, 0, 0, Color.argb(190, 212, 175, 55));
         logo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         col.addView(logo);
+        // v0.6: Great Source AI lock-screen card (framed gradient card, rounded, gold rim, soft shadow). Code logic unchanged.
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        GradientDrawable cardBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.parseColor("#D90B1A40"), Color.parseColor("#E6010208")});
+        cardBg.setCornerRadius(dp(24));
+        cardBg.setStroke(dp(1), Color.parseColor("#80D4AF37"));
+        card.setBackground(cardBg);
+        card.setElevation(dp(6));
+        card.setPadding(dp(20), dp(18), dp(20), dp(18));
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.topMargin = dp(14);
+        col.addView(card, cardLp);
+        LinearLayout outer = col;
+        col = card;
         title = new TextView(ctx);
         title.setTextColor(Color.parseColor("#FAEBC8"));
         title.setTextSize(18);
@@ -124,6 +139,15 @@ final class AppLock extends FrameLayout {
             pad.addView(row);
         }
         col.addView(pad);
+        TextView foot = new TextView(ctx);
+        foot.setText("Private \u00B7 on this device");
+        foot.setTextColor(Color.parseColor("#B3F3E2B3"));
+        foot.setTextSize(12);
+        foot.setLetterSpacing(0.08f);
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(0, dp(16), 0, 0);
+        outer.addView(foot);
+        col = outer;
         FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         addView(col, cl);
         reset();

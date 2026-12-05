@@ -26,6 +26,50 @@ final class Avatar extends Drawable {
             {0xFFF3D27A, 0xFFB8902E}, {0xFFFFFDF8, 0xFFF3E2B3}, {0xFF1A2C66, 0xFF060B22}, {0xFF6E2CA0, 0xFF2E0F4A},
             {0xFF2A8A60, 0xFF0F3E2A}, {0xFFA8321C, 0xFF4A1208}, {0xFFB5862E, 0xFF6E5210}, {0xFF2A2A33, 0xFF050508}};
 
+    // v0.6 shapes + free colour
+    static final String[] SHAPES = {"circle", "rounded", "hexagon", "diamond", "star", "octagon", "shield", "triangle"};
+    static final String[] SHAPE_NAMES = {"Circle", "Rounded square", "Hexagon", "Diamond", "Star", "Octagon", "Shield", "Triangle"};
+    static final String[] PRESET_HEX = {"#D4AF37", "#E8C872", "#1A2C66", "#6E2CA0", "#2A8A60", "#A8321C", "#C2185B", "#00838F", "#EF6C00", "#455A64", "#F5F5F5", "#111111"};
+
+    /** "#RRGGBB" (exactly 6 hex digits) or null. */
+    static Integer parseHex(String h) {
+        if (h == null) return null;
+        String t = h.trim();
+        if (!t.matches("#?[0-9A-Fa-f]{6}")) return null;
+        return 0xFF000000 | Integer.parseInt(t.replace("#", ""), 16);
+    }
+    static int shade(int c, float f) {
+        int r = Math.min(255, Math.max(0, (int) (((c >> 16) & 255) * f))), g = Math.min(255, Math.max(0, (int) (((c >> 8) & 255) * f))), b = Math.min(255, Math.max(0, (int) ((c & 255) * f)));
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+    static boolean light(int c) { return (0.299 * ((c >> 16) & 255) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255)) > 150; }
+
+    static android.graphics.Path shapePath(String shape, float cx, float cy, float r) {
+        android.graphics.Path p = new android.graphics.Path();
+        String s = shape == null ? "circle" : shape;
+        switch (s) {
+            case "rounded": p.addRoundRect(new android.graphics.RectF(cx - r, cy - r, cx + r, cy + r), r * 0.32f, r * 0.32f, android.graphics.Path.Direction.CW); break;
+            case "hexagon": poly(p, cx, cy, r, 6, -90); break;
+            case "octagon": poly(p, cx, cy, r, 8, -67.5f); break;
+            case "diamond": poly(p, cx, cy, r, 4, -90); break;
+            case "triangle": poly(p, cx, cy + r * 0.15f, r * 1.1f, 3, -90); break;
+            case "star": {
+                for (int i = 0; i < 10; i++) { double a = Math.toRadians(-90 + i * 36); float rr = i % 2 == 0 ? r : r * 0.5f; float x = cx + (float) (rr * Math.cos(a)), y = cy + (float) (rr * Math.sin(a)); if (i == 0) p.moveTo(x, y); else p.lineTo(x, y); }
+                p.close(); break;
+            }
+            case "shield": {
+                p.moveTo(cx - r * 0.85f, cy - r * 0.85f); p.lineTo(cx + r * 0.85f, cy - r * 0.85f); p.lineTo(cx + r * 0.85f, cy - r * 0.05f);
+                p.quadTo(cx + r * 0.8f, cy + r * 0.7f, cx, cy + r); p.quadTo(cx - r * 0.8f, cy + r * 0.7f, cx - r * 0.85f, cy - r * 0.05f); p.close(); break;
+            }
+            default: p.addCircle(cx, cy, r, android.graphics.Path.Direction.CW);
+        }
+        return p;
+    }
+    private static void poly(android.graphics.Path p, float cx, float cy, float r, int n, float startDeg) {
+        for (int i = 0; i < n; i++) { double a = Math.toRadians(startDeg + i * 360.0 / n); float x = cx + (float) (r * Math.cos(a)), y = cy + (float) (r * Math.sin(a)); if (i == 0) p.moveTo(x, y); else p.lineTo(x, y); }
+        p.close();
+    }
+
     static String glyphName(String g) { for (int i = 0; i < GLYPHS.length; i++) if (GLYPHS[i].equals(g)) return GLYPH_NAMES[i]; return "Star"; }
     static String colorName(String c) { for (int i = 0; i < COLORS.length; i++) if (COLORS[i].equals(c)) return COLOR_NAMES[i]; return "Gold"; }
     static int[] fill(String color) { for (int i = 0; i < COLORS.length; i++) if (COLORS[i].equals(color)) return FILLS[i]; return FILLS[0]; }
@@ -33,6 +77,8 @@ final class Avatar extends Drawable {
     static int ink(String color) { return "gold".equals(color) || "ivory".equals(color) ? 0xFF3B2707 : 0xFFF3D27A; }
 
     private final String glyph, color, initial;
+    private String shape = "circle"; private Integer hexColor = null;
+    Avatar withLook(String shape, String hex) { this.shape = shape == null || shape.isEmpty() ? "circle" : shape; this.hexColor = parseHex(hex); return this; }
     private final float density;
     private final Typeface serif;
     private Bitmap photo;
@@ -44,7 +90,7 @@ final class Avatar extends Drawable {
     }
 
     static Avatar of(Store.Bot b, Store s, float density, Typeface serif) {
-        return new Avatar(b.glyph, b.color, b.name, b.photo == null ? null : s.avatarFile(b.photo), density, serif);
+        return new Avatar(b.glyph, b.color, b.name, b.photo == null ? null : s.avatarFile(b.photo), density, serif).withLook(b.shape, b.hex);
     }
 
     static String describe(Store.Bot b) {
@@ -55,6 +101,7 @@ final class Avatar extends Drawable {
         Rect b = getBounds();
         float size = Math.min(b.width(), b.height()), cx = b.exactCenterX(), cy = b.exactCenterY(), r = size / 2f - density;
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        android.graphics.Path sp = shapePath(shape, cx, cy, r);
         if (photo != null) {
             BitmapShader sh = new BitmapShader(photo, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
             android.graphics.Matrix m = new android.graphics.Matrix();
@@ -63,13 +110,13 @@ final class Avatar extends Drawable {
             m.postTranslate(cx - photo.getWidth() * sc / 2f, cy - photo.getHeight() * sc / 2f);
             sh.setLocalMatrix(m);
             p.setShader(sh);
-            c.drawCircle(cx, cy, r, p);
+            c.drawPath(sp, p);
         } else {
-            int[] f = fill(color);
+            int[] f = hexColor != null ? new int[]{shade(hexColor, 1.25f), shade(hexColor, 0.6f)} : fill(color);
             p.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r, f[0], f[1], Shader.TileMode.CLAMP));
-            c.drawCircle(cx, cy, r, p);
+            c.drawPath(sp, p);
             p.setShader(null);
-            int ink = ink(color);
+            int ink = hexColor != null ? (light(hexColor) ? 0xFF3B2707 : 0xFFF3D27A) : ink(color);
             Rect inner = new Rect((int) (cx - r * 0.78f), (int) (cy - r * 0.78f), (int) (cx + r * 0.78f), (int) (cy + r * 0.78f));
             Sacred.Kind k = null;
             if ("seed".equals(glyph)) k = Sacred.Kind.SEED_OF_LIFE;
@@ -105,7 +152,7 @@ final class Avatar extends Drawable {
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(Math.max(1f, 1.5f * density));
         rim.setColor(0xFFD4AF37);
-        c.drawCircle(cx, cy, r, rim);
+        c.drawPath(sp, rim);
     }
 
     @Override public void setAlpha(int a) {}

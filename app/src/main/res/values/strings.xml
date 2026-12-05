@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hands_label">SourceBots Hands</string>
+    <string name="hands_description">Lets a SourceBots bot read the screen and tap, type, scroll and open apps to do a task you started and approved. Only in apps you allow, never in Settings or installers, never types passwords. A Stop button stays on screen while it works. Everything it does is listed in SourceBots\' Activity log.</string>
+</resources>

@@ -35,3 +35,12 @@ Workflow `play.yml` (on demand only, from the Send to Play Store button after Ka
 
 ## Token Kate makes (fine-grained, resource owner toniruffin27-wq)
 Repository access: All repositories. Permissions: Contents RW, Actions RW, Workflows RW, Secrets RW, Administration RW (new apps only), Metadata R.
+
+## Brains (v0.6)
+Settings > Brain (global) and Edit bot > Brain (per bot): Free online (OpenRouter models ending in :free) with the tablet as backup (default) / Tablet only (Sev llama-server, http://127.0.0.1:8081, start with `sh ~/sev/sev-start`) / Paid models allowed (off by default, confirm that it costs money) / Sevz core bridge. Rate limits, no credit, server errors or no internet fall back to the tablet automatically. SourceBots shows which brain answered.
+
+## Bot tools (v0.6)
+Every bot can propose cards: APP_CHANGE, APP_CREATE, APP_BUILD, APP_INSTALL, APP_REVERT, PLAY_UPLOAD, TERMUX, DRIVE, GMAIL, CLIP, KNOWLEDGE, HANDS. Each opens its SourceBots screen; anything that changes code, builds, installs, uploads, runs or uses the tablet waits for the owner's confirm there. Bots never manage or contact Max or any outside assistant.
+
+## SourceBots Hands (v0.6)
+Accessibility service the owner turns on in Android Settings > Accessibility. Per task: owner approves, a STOP button stays on screen, only apps she allowed, never Settings/installers/permission screens, never types into password fields or card-like numbers. Loop: screen text in, one step out (TAP/TYPE/SCROLL/BACK/HOME/OPEN/WAIT/DONE/ASK), max 30 steps, every step in the Activity log.

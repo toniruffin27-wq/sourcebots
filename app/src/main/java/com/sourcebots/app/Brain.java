@@ -31,6 +31,20 @@ final class Brain {
             + "If you don't know something, say so plainly; never make up facts, numbers or account details. "
             + "When you suggest to-dos, put each one on its own line starting with 'TASK: '.";
 
+    /** v0.6 tools every bot can propose. Each one opens its own screen, and anything that changes code, builds, installs, uploads or runs waits for the owner's confirm there. */
+    static final String TOOLS =
+            "\n\nApp tools (Great Source AI, Sevz, SourceBots or an app made in SourceBots, built on the owner's private GitHub):\n"
+            + "ACTION: APP_CHANGE | app name | the change in plain words   (AI proposes edits; owner reviews the diff, confirms; GitHub builds; owner taps Install)\n"
+            + "ACTION: APP_CREATE | new app name | what it should do\n"
+            + "ACTION: APP_BUILD | app name   (build the current code again)\n"
+            + "ACTION: APP_INSTALL | app name   (newest build, checked, then Install)\n"
+            + "ACTION: APP_REVERT | app name   (undo the last SourceBots change)\n"
+            + "ACTION: PLAY_UPLOAD | app name   (send to Play Console internal testing)\n"
+            + "ACTION: TERMUX | one command line   (runs in Termux after the owner confirms)\n"
+            + "ACTION: DRIVE   (open Google Drive)    ACTION: GMAIL   (open Gmail)    ACTION: CLIP   (picture to video clip)    ACTION: KNOWLEDGE   (GSAI/Sevz build notes)\n"
+            + "ACTION: HANDS | the task in plain words   (SourceBots Hands reads the screen and taps/types/scrolls in apps the owner allowed, after she approves; she can Stop anytime)\n"
+            + "Never manage, message, start, stop or control Max or any other outside assistant or agent; you work only inside this app for the owner.";
+
     /** Business toolkit lines. Each becomes a card in the app; nothing happens until the owner taps it and confirms. */
     static final String ACTIONS =
             "\n\nYou can propose actions for the owner to confirm, one per line, exactly in these forms (fields separated by ' | ', dates as YYYY-MM-DD HH:MM):\n"
@@ -51,7 +65,11 @@ final class Brain {
             + "ACTION: BUY | item | store | price | url   (or BUY | connection name | k=v)\n"
             + "ACTION: DELETE | target   (a bot, chat, task, customer, item, order, reminder, money entry, or 'file')\n"
             + "ACTION: DO | connection name | k=v\n"
-            + "Only use names and numbers the owner gave you or that appear in the records below. Never invent customers, prices, orders or connection names.";
+            + "Only use names and numbers the owner gave you or that appear in the records below. Never invent customers, prices, orders or connection names."
+            + Brain.TOOLS;
+
+    /** GSAI/Sevz knowledge + GitHub pipeline notes, loaded from assets by the activity (cloud brains only; too big for the tablet brain). */
+    static volatile String knowledge = "";
 
     // v0.6 brain modes. free = OpenRouter :free models with the tablet as backup (default); tablet = Sev llama-server only;
     // paid = any allowed model, only after Kate confirms it costs money; sevz = Sev core bridge (ws 8080, older option).
@@ -76,8 +94,39 @@ final class Brain {
 
     static String system(Store.Bot b, String records, String connections) {
         return RULES + ACTIONS + "\n\nToday is " + new java.text.SimpleDateFormat("EEEE yyyy-MM-dd HH:mm", java.util.Locale.US).format(new java.util.Date()) + "."
-                + (records == null ? "" : "\n\nThe owner's business records (names only):\n" + records) + (connections == null || connections.isEmpty() ? "" : "\n\n" + connections) + "\n\nYour name is " + b.name + "." + (b.tagline.isEmpty() ? "" : " Your job: " + b.tagline + ".")
-                + (b.instructions.isEmpty() ? "" : "\n\nThe owner's instructions for you:\n" + b.instructions);
+                + (records == null ? "" : "\n\nThe owner's business records (names only):\n" + records) + (connections == null || connections.isEmpty() ? "" : "\n\n" + connections) + "\n\nYour name is " + b.name + "." + (b.tagline.isEmpty() ? "" : " Tagline: " + b.tagline + ".") + (b.job.isEmpty() ? "" : " Your job: " + b.job + ".")
+                + (b.description.isEmpty() ? "" : "\nAbout you: " + b.description) + personality(b)
+                + (b.instructions.isEmpty() ? "" : "\n\nThe owner's instructions for you:\n" + b.instructions)
+                + (knowledge.isEmpty() ? "" : "\n\nReference notes about the owner's apps and how they are built (no secrets inside):\n" + knowledge);
+    }
+
+    static String personality(Store.Bot b) { return Personalities.prompt(b.personality, b.personalityCustom); }
+
+    /** One-shot completion for Hands, following the bot's brain mode (free cloud with tablet fallback, tablet only, or paid if allowed). */
+    static String complete(SharedPreferences p, Store.Bot bot, String system, String user) throws Exception {
+        String m = modeFor(p, bot);
+        JSONArray msgs = new JSONArray().put(new JSONObject().put("role", "system").put("content", system)).put(new JSONObject().put("role", "user").put("content", user));
+        if ("tablet".equals(m) || "sevz".equals(m)) { lastBrain = LocalLlm.LABEL; return LocalLlm.chat(msgs, 200); }
+        String key = KeyBox.get(p);
+        String model = FreeModels.resolve(p, p.getString("model", DEFAULT_MODEL), false);
+        String why = BuildLogic.refuseModel(model, "paid".equals(m));
+        if (why != null) throw new Exception(why);
+        if (key == null || key.isEmpty()) return local(msgs, "no cloud key saved");
+        String base = p.getString("baseUrl", DEFAULT_BASE).trim().replaceAll("/+$", "");
+        int code; String text;
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(base + "/chat/completions").openConnection();
+            c.setConnectTimeout(15000); c.setReadTimeout(90000); c.setRequestMethod("POST"); c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("Authorization", "Bearer " + key); c.setRequestProperty("X-Title", "SourceBots");
+            try (OutputStream o = c.getOutputStream()) { o.write(new JSONObject().put("model", model).put("messages", msgs).put("max_tokens", 300).toString().getBytes(StandardCharsets.UTF_8)); }
+            code = c.getResponseCode(); text = read(code >= 400 ? c.getErrorStream() : c.getInputStream()); c.disconnect();
+        } catch (java.io.IOException e) { return local(msgs, "offline"); }
+        if (BuildLogic.shouldFallBack(code)) return local(msgs, "free model rate-limited");
+        if (code >= 400) throw new Exception("The brain answered with an error (HTTP " + code + ").");
+        JSONArray ch = new JSONObject(text).optJSONArray("choices");
+        String out = ch == null || ch.length() == 0 || ch.getJSONObject(0).optJSONObject("message") == null ? "" : ch.getJSONObject(0).getJSONObject("message").optString("content", "");
+        lastBrain = (BuildLogic.isFreeId(model) ? "Free cloud: " : "Paid cloud: ") + model;
+        return out;
     }
 
     static String ask(SharedPreferences p, Store.Bot bot, List<Store.Msg> history, String records, String connections) throws Exception {
@@ -132,7 +181,11 @@ final class Brain {
     /** On-device fallback; keeps only the system prompt and the last few turns (small context). */
     private static String local(JSONArray msgs, String reason) throws Exception {
         JSONArray small = new JSONArray();
-        small.put(msgs.get(0));
+        JSONObject sys = new JSONObject(msgs.getJSONObject(0).toString());
+        String st = sys.optString("content");
+        int cut = st.indexOf("\n\nReference notes about the owner's apps");
+        if (cut > 0) sys.put("content", st.substring(0, cut));   // tablet brain has a small context
+        small.put(sys);
         for (int i = Math.max(1, msgs.length() - 6); i < msgs.length(); i++) small.put(msgs.get(i));
         lastBrain = LocalLlm.LABEL + " \u2014 " + reason;
         return LocalLlm.chat(small, 1024);

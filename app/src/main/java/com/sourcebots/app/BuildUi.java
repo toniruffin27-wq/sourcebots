@@ -230,6 +230,38 @@ final class BuildUi {
         });
     }
 
+    // ---------- bot tool entry points (each still asks Kate before it changes anything) ----------
+    BuildLogic.Repo find(String name) {
+        String n = name == null ? "" : name.trim().toLowerCase(java.util.Locale.US);
+        for (BuildLogic.Repo r : repos()) {
+            String l = r.label.toLowerCase(java.util.Locale.US);
+            if (n.isEmpty()) continue;
+            if (l.startsWith(n) || n.startsWith(l.replace(" (this app)", "")) || r.repo.endsWith("/" + BuildLogic.slug(n)) || r.pkg.equalsIgnoreCase(n)
+                    || (n.equals("gsai") && r.pkg.equals("com.unfiltered.chat"))) return r;
+        }
+        return null;
+    }
+    private BuildLogic.Repo need(String name) {
+        BuildLogic.Repo r = find(name);
+        if (r == null) a.notDone("SourceBots doesn't know an app called \u201C" + name + "\u201D. Open Change or create apps to pick one.");
+        else if (!GitHub.hasToken(prefs)) { a.notDone("Paste your GitHub token first: Settings \u2192 GitHub & Play Store."); return null; }
+        return r;
+    }
+    void toolChange(String app, String text) {
+        BuildLogic.Repo r = need(app); if (r == null) return;
+        confirm("Ask the AI to change " + r.label + "?", text + "\n\nYou'll see the exact edits and confirm before anything is committed or built.", "Ask the AI", () -> propose(r, text, null));
+    }
+    void toolCreate(String name, String what) { askCreatePrefilled(name, what); }
+    void toolBuild(String app) {
+        BuildLogic.Repo r = need(app); if (r == null) return;
+        confirm("Build " + r.label + " again?", "GitHub builds the current code (about 2\u20135 minutes, uses your free Actions minutes).", "Build", () -> a.bg.execute(() -> {
+            try { GitHub.dispatch(prefs, r.repo, GitHub.WORKFLOW, null); a.ui.post(() -> watch(r, null, null)); } catch (Exception e) { a.ui.post(() -> a.notDone(MainActivity.errText(e))); }
+        }));
+    }
+    void toolInstall(String app) { BuildLogic.Repo r = need(app); if (r != null) watch(r, null, null); }
+    void toolRevert(String app) { BuildLogic.Repo r = need(app); if (r != null) revert(r); }
+    void toolPlay(String app) { BuildLogic.Repo r = need(app); if (r != null) sendToPlay(r); }
+
     // ---------- Change or create apps ----------
     void showApps() {
         LinearLayout box = a.dialogBox();
@@ -504,11 +536,13 @@ final class BuildUi {
     }
 
     // ---------- Create a new app ----------
-    private void askCreate() {
+    private void askCreate() { askCreatePrefilled("", ""); }
+    private void askCreatePrefilled(String preName, String preWhat) {
         LinearLayout box = a.dialogBox();
         box.addView(a.dialogTextSmall("SourceBots makes a new private repo from your app template, the AI writes the first version, GitHub builds it with its own new signing key, and you tap Install."));
-        final EditText name = a.field(box, "App name", "", false);
+        final EditText name = a.field(box, "App name", preName == null ? "" : preName, false);
         final EditText what = multi(box, "What should it do?");
+        if (preWhat != null) what.setText(preWhat);
         a.showThemed(a.themedDialog("Create a new app").setView(a.wrap(box)).setPositiveButton("Cancel", null).setNegativeButton("Next", (x, y) -> {
             final String n = name.getText().toString().trim(), w = what.getText().toString().trim();
             List<String> have = new ArrayList<>(); for (BuildLogic.Repo r : repos()) have.add(r.repo);

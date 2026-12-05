@@ -72,7 +72,8 @@ public class MainActivity extends Activity {
     static final String NOT_YET = "\u2022 Bots running on a schedule or on their own: not yet (reminders you confirm do fire)\n"
             + "\u2022 Notifications for Tasks: not yet (only Business reminders notify)\n"
             + "\u2022 Internet triggers, hosted widgets and team permissions: not yet\n"
-            + "\u2022 Building or compiling APKs on the tablet: not possible here; Kate's bots build on the shared computer and SourceBots downloads and installs (with your tap)\n"
+            + "\u2022 Building on the tablet itself: not possible; v0.6 builds on your private GitHub (More \u2192 Change or create apps) and installs with your tap\n"
+            + "\u2022 Hands can't see inside pictures, games or apps that hide their screen text\n"
             + "\u2022 Attaching files or photos to a chat: not yet\n"
             + "\u2022 Streaming replies word by word: not yet";
 
@@ -91,6 +92,9 @@ public class MainActivity extends Activity {
 
     private FrameLayout content;
     private LinearLayout botRow, chipsRow, toolsBar, inputBar, messageList;
+    private LinearLayout sidebar, sidebarList;
+    private View edgeSwipe;
+    private TextView sidebarToggle;
     private ScrollView scroll;
     private TextView brainPill;
     private EditText input;
@@ -120,6 +124,13 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         dens = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences("sourcebots", MODE_PRIVATE);
+        bg.execute(() -> {   // v0.6: build notes for the bots' cloud brains (no secrets in these files)
+            StringBuilder kb = new StringBuilder();
+            for (String kf : new String[]{"00-GSAI-and-Sevz-INDEX.md", "01-GitHub-repos-and-builds.md"}) {
+                try (InputStream in = getAssets().open("knowledge/" + kf)) { java.io.ByteArrayOutputStream kbuf = new java.io.ByteArrayOutputStream(); Installer.copy(in, kbuf); kb.append(kbuf.toString("UTF-8")).append("\n"); } catch (Exception ignored) {}
+            }
+            Brain.knowledge = kb.toString();
+        });
         th = Theme.get("night".equals(prefs.getString("theme", "light")));
         getWindow().setBackgroundDrawable(new ColorDrawable(th.baseTop));
         getWindow().setStatusBarColor(th.statusBar);
@@ -214,6 +225,9 @@ public class MainActivity extends Activity {
         logo.setContentDescription("SourceBots");
         logo.setFocusable(true);
         bar.addView(logo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        sidebarToggle = pill("\u276E\u276E", false);
+        sidebarToggle.setOnClickListener(v -> setSidebar(sidebar.getVisibility() != View.VISIBLE));
+        bar.addView(sidebarToggle, pillParams());
         bar.addView(barButton(R.drawable.ic_bots, "Your bots", v -> show("bots")));
         bar.addView(barButton(R.drawable.ic_store, "Business: customers, stock, orders, invoices, reminders, money", v -> show("business")));
         bar.addView(barButton(R.drawable.ic_tasks, "Tasks", v -> { taskBot = null; show("tasks"); }));
@@ -247,9 +261,42 @@ public class MainActivity extends Activity {
         strip.addView(brainPill, pillParams());
         root.addView(strip);
 
+        // v0.6: left sidebar of bots (tablet layout) + the selected bot's chat/project on the right
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        sidebar = new LinearLayout(this);
+        sidebar.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable sbBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                th.night ? new int[]{c("#D90B1A40"), c("#E6010208")} : new int[]{c("#EBFFFDF8"), c("#E6F7EEDA")});   // same card look as the lock screen
+        sbBg.setStroke(dp(1), th.fieldStroke);
+        sidebar.setBackground(sbBg);
+        sidebarList = new LinearLayout(this);
+        sidebarList.setOrientation(LinearLayout.VERTICAL);
+        sidebarList.setPadding(dp(8), dp(8), dp(8), dp(8));
+        ScrollView sbScroll = new ScrollView(this);
+        sbScroll.addView(sidebarList);
+        sidebar.addView(sbScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        body.addView(sidebar, new LinearLayout.LayoutParams(dp(250), ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        body.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        FrameLayout contentWrap = new FrameLayout(this);
         content = new FrameLayout(this);
         content.setBackground(new Backdrop(th, Backdrop.Kind.CHAT, dens, new AkkadianMotifs()));
-        root.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        contentWrap.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // swipe in from the left edge to open the sidebar
+        edgeSwipe = new View(this);
+        edgeSwipe.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        final float[] downX = {0};
+        edgeSwipe.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) { downX[0] = e.getRawX(); return true; }
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_MOVE && e.getRawX() - downX[0] > dp(48)) { setSidebar(true); return true; }
+            return true;
+        });
+        contentWrap.addView(edgeSwipe, new FrameLayout.LayoutParams(dp(18), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+        rightCol.addView(contentWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         toolsBar = new LinearLayout(this);
         toolsBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -260,7 +307,7 @@ public class MainActivity extends Activity {
         chipsRow = new LinearLayout(this);
         ts.addView(chipsRow);
         toolsBar.addView(ts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        root.addView(toolsBar);
+        rightCol.addView(toolsBar);
 
         inputBar = new LinearLayout(this);
         inputBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -285,7 +332,8 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
         sp.leftMargin = dp(6);
         inputBar.addView(send, sp);
-        root.addView(inputBar);
+        rightCol.addView(inputBar);
+        setSidebar(prefs.getBoolean("sidebarOpen", getResources().getConfiguration().screenWidthDp >= 600));
         FrameLayout frame = new FrameLayout(this);
         frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         lock = new AppLock(this, prefs, dens, serifSC, script, this::unlocked);
@@ -309,7 +357,71 @@ public class MainActivity extends Activity {
         else content.addView(chatView());
     }
 
+    /** v0.6: show or hide the bot sidebar (expand = full-screen project). Remembered across restarts. */
+    private void setSidebar(boolean open) {
+        if (sidebar == null) return;
+        sidebar.setVisibility(open ? View.VISIBLE : View.GONE);
+        edgeSwipe.setVisibility(open ? View.GONE : View.VISIBLE);
+        sidebarToggle.setText(open ? "\u276E\u276E" : "\u276F\u276F");
+        sidebarToggle.setContentDescription(open ? "Expand: hide the bot list for a full-screen view" : "Collapse: show the bot list");
+        if (botRow != null && botRow.getParent() instanceof View) ((View) botRow.getParent()).setVisibility(open ? View.GONE : View.VISIBLE);
+        prefs.edit().putBoolean("sidebarOpen", open).apply();
+        if (open) renderSidebar();
+    }
+
+    private void renderSidebar() {
+        if (sidebarList == null || sidebar.getVisibility() != View.VISIBLE) return;
+        sidebarList.removeAllViews();
+        TextView h = new TextView(this);
+        h.setText("Bots (" + store.bots.size() + ")");
+        h.setTypeface(serifSC); h.setTextSize(19); h.setTextColor(th.dialogAccent);
+        h.setPadding(dp(4), 0, 0, dp(6)); h.setAccessibilityHeading(true);
+        sidebarList.addView(h);
+        for (final Store.Bot b : store.bots) {
+            boolean on = current != null && b.id.equals(current.id) && "chat".equals(screen);
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(6), dp(8), dp(6));
+            row.setBackground(on ? goldFill() : rounded(th.night ? c("#66000000") : c("#CCFFFFFF"), th.fieldStroke, 14));
+            View av = new View(this);
+            av.setBackground(Avatar.of(b, store, dens, serifSC));
+            row.addView(av, new LinearLayout.LayoutParams(dp(36), dp(36)));
+            LinearLayout txt = new LinearLayout(this);
+            txt.setOrientation(LinearLayout.VERTICAL);
+            txt.setPadding(dp(10), 0, 0, 0);
+            TextView n = new TextView(this);
+            n.setText(b.name); n.setTextSize(15); n.setTypeface(Typeface.DEFAULT_BOLD);
+            n.setTextColor(on ? Color.BLACK : th.fieldText); n.setSingleLine(true); n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            txt.addView(n);
+            String jobLine = !b.job.isEmpty() ? b.job : b.tagline;
+            if (!jobLine.isEmpty()) { TextView j = new TextView(this); j.setText(jobLine); j.setTextSize(12); j.setTextColor(on ? Color.DKGRAY : th.meta); j.setSingleLine(true); j.setEllipsize(android.text.TextUtils.TruncateAt.END); txt.addView(j); }
+            row.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            boolean working = b.id.equals(workingBot);
+            int open = store.openTasks(b.id);
+            View dot = new View(this);
+            GradientDrawable dg = new GradientDrawable(); dg.setShape(GradientDrawable.OVAL);
+            dg.setColor(working ? c("#F5B301") : open > 0 ? c("#4FA3FF") : c("#3CB371"));
+            dot.setBackground(dg);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(10), dp(10)); dl.leftMargin = dp(6);
+            row.addView(dot, dl);
+            row.setContentDescription(b.name + ", " + (working ? "working" : open > 0 ? open + " open tasks" : "ready") + (on ? ", selected" : ""));
+            row.setOnClickListener(v -> openBot(b));
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); rl.topMargin = dp(6);
+            sidebarList.addView(row, rl);
+        }
+        Button add = goldButton("\u2726  New bot");
+        add.setAllCaps(false);
+        add.setOnClickListener(v -> editBot(null));
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)); al.topMargin = dp(12);
+        sidebarList.addView(add, al);
+        TextView legend = new TextView(this);
+        legend.setText("\u25CF ready   \u25CF tasks open   \u25CF working");
+        legend.setTextSize(11); legend.setTextColor(th.meta); legend.setPadding(dp(4), dp(8), 0, 0);
+        sidebarList.addView(legend);
+    }
+
     private void renderBotRow() {
+        renderSidebar();
         botRow.removeAllViews();
         for (final Store.Bot b : store.bots) {
             boolean on = current != null && b.id.equals(current.id) && "chat".equals(screen);
@@ -515,7 +627,7 @@ public class MainActivity extends Activity {
             meta.addView(badge);
             meta.addView(metaLink("Copy", "Copy this reply", v -> { haptic(v); copy(text); }));
             meta.addView(metaLink("Share", "Share this reply. You choose where it goes.", v -> share(text)));
-            meta.addView(metaLink("Speak", "Read this reply aloud", v -> speak(text)));
+            meta.addView(metaLink("Speak", "Read this reply aloud", v -> speakAs(current, text)));
             outer.addView(meta);
         }
         outer.setLayoutParams(rowParams(false));
@@ -607,6 +719,7 @@ public class MainActivity extends Activity {
 
     private void setBusyUi() {
         boolean busy = workingBot != null;
+        renderSidebar();
         send.setEnabled(!busy);
         send.setAlpha(busy ? 0.5f : 1f);
     }
@@ -957,6 +1070,24 @@ public class MainActivity extends Activity {
         f[3] = field(box, "Greeting (its first message)", editing.greeting, false);
         f[4] = field(box, "Starter prompts (one per line)", join(editing.starters), false);
         for (int i = 2; i < 5; i++) { f[i].setSingleLine(false); f[i].setMinLines(2); f[i].setMaxLines(8); }
+        section(box, "Profile");
+        final EditText jobF = field(box, "Job", editing.job, false);
+        final EditText descF = field(box, "Description", editing.description, false);
+        descF.setSingleLine(false); descF.setMinLines(2); descF.setMaxLines(6);
+        label(box, "Personality");
+        final TextView persT = dialogTextSmall("");
+        box.addView(persT);
+        final Runnable persShow = () -> { Personalities.P pp = Personalities.get(editing.personality); persT.setText(pp == null ? "None chosen" : pp.name + " \u2014 " + pp.line); };
+        persShow.run();
+        addBtn(box, "Choose a personality\u2026", v -> pickPersonality(persShow));
+        final EditText persF = field(box, "Custom personality (your own words, optional)", editing.personalityCustom, false);
+        persF.setSingleLine(false); persF.setMinLines(2); persF.setMaxLines(6);
+        label(box, "Voice");
+        final TextView voiceT = dialogTextSmall("");
+        box.addView(voiceT);
+        final Runnable voiceShow = () -> voiceT.setText((editing.voice.isEmpty() ? "Tablet default voice" : editing.voice) + String.format(Locale.US, "  \u00B7  pitch %.1f  \u00B7  speed %.1f", editing.pitch, editing.rate));
+        voiceShow.run();
+        addBtn(box, "Voice, pitch and speed\u2026", v -> pickVoice(voiceShow));
         f[0].addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
@@ -979,6 +1110,9 @@ public class MainActivity extends Activity {
             editing.tagline = f[1].getText().toString().trim();
             editing.instructions = f[2].getText().toString().trim();
             editing.greeting = f[3].getText().toString().trim();
+            editing.job = jobF.getText().toString().trim();
+            editing.description = descF.getText().toString().trim();
+            editing.personalityCustom = persF.getText().toString().trim();
             editing.starters.clear();
             for (String s : f[4].getText().toString().split("\n")) if (!s.trim().isEmpty()) editing.starters.add(s.trim());
             Store.Bot done = editing;
@@ -1039,6 +1173,10 @@ public class MainActivity extends Activity {
         lookBox.addView(choiceRow(Avatar.GLYPHS, Avatar.GLYPH_NAMES, editing.glyph, true));
         label(lookBox, "Colour");
         lookBox.addView(choiceRow(Avatar.COLORS, Avatar.COLOR_NAMES, editing.color, false));
+        label(lookBox, "Shape");
+        lookBox.addView(shapeRow());
+        label(lookBox, "Your own colour (overrides the colour above)");
+        lookBox.addView(colourPicker());
         label(lookBox, "Card style");
         HorizontalScrollView hs = new HorizontalScrollView(this);
         LinearLayout styles = new LinearLayout(this);
@@ -1065,6 +1203,202 @@ public class MainActivity extends Activity {
         lookBox.addView(hs);
     }
 
+    // ===== v0.6 SourceBots Hands =====
+
+    private boolean handsOn() {
+        String en = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return en != null && en.contains(getPackageName() + "/") && HandsService.on != null;
+    }
+
+    private void showHands() {
+        LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall("Hands lets a bot read the screen and tap, type, scroll and open apps to do a task you approve. It asks before every task, shows a red STOP button the whole time, works only in apps you allow below, never touches Android Settings or installers, and never types passwords or card numbers. Every step is written to the Activity log."));
+        box.addView(dialogTextSmall(handsOn() ? "\u2713 Hands is on." : "\u26A0 Hands is off. Turn on 'SourceBots Hands' in Android Settings \u2192 Accessibility (Installed apps / Downloaded apps)."));
+        addBtn(box, "Open Accessibility settings", v -> { try { startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception e) { toast("Open Android Settings \u2192 Accessibility"); } });
+        if (HandsRun.running()) addBtn(box, "STOP the running task", v -> HandsRun.stopAll("Stopped by you"));
+        addBtn(box, "Start a task\u2026", v -> {
+            if (current == null) { notDone("Open a bot first; that bot does the task."); return; }
+            LinearLayout b2 = dialogBox();
+            final EditText t = field(b2, "What should " + current.name + " do on the tablet?", "", false);
+            t.setSingleLine(false); t.setMinLines(3);
+            showThemed(themedDialog("Hands task").setView(wrap(b2)).setPositiveButton("Cancel", null).setNegativeButton("Next", (x, y) -> askHands(current, t.getText().toString().trim())));
+        });
+        section(box, "Allowed apps");
+        Intent li = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<android.content.pm.ResolveInfo> apps = getPackageManager().queryIntentActivities(li, 0);
+        java.util.Collections.sort(apps, (x, y) -> String.valueOf(x.loadLabel(getPackageManager())).compareToIgnoreCase(String.valueOf(y.loadLabel(getPackageManager()))));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (android.content.pm.ResolveInfo ri : apps) {
+            final String pkg = ri.activityInfo.packageName;
+            if (!seen.add(pkg) || pkg.equals(getPackageName()) || HandsLogic.refusePackage(pkg, true) != null) continue;
+            android.widget.Switch sw = new android.widget.Switch(this);
+            sw.setText(ri.loadLabel(getPackageManager()) + "\n" + pkg);
+            sw.setTextColor(th.dialogText); sw.setTextSize(13);
+            sw.setChecked(prefs.getBoolean("handsAllow:" + pkg, false));
+            sw.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("handsAllow:" + pkg, on).apply());
+            sw.setPadding(0, dp(6), 0, dp(6));
+            box.addView(sw);
+        }
+        showThemed(themedDialog("SourceBots Hands").setView(wrap(box)).setPositiveButton("Close", null));
+    }
+
+    /** Kate's permission for one Hands task, then it runs with the overlay + Stop button. */
+    private void askHands(final Store.Bot bot, final String task) {
+        if (bot == null || task == null || task.length() < 3) { notDone("Describe the task first."); return; }
+        if (!handsOn()) { showHands(); return; }
+        StringBuilder allowed = new StringBuilder();
+        for (String k : prefs.getAll().keySet()) if (k.startsWith("handsAllow:") && prefs.getBoolean(k, false)) allowed.append(allowed.length() == 0 ? "" : ", ").append(k.substring(11));
+        showThemed(themedDialog("Let " + bot.name + " use the tablet?").setView(wrap(withText("Task: " + task + "\n\nAllowed apps: " + (allowed.length() == 0 ? "none yet (Hands \u2192 Allowed apps)" : allowed) + "\n\nA red STOP button stays at the top of the screen. It will ask you before buying, sending, posting or deleting anything, and never types passwords.")))
+                .setPositiveButton("Cancel", null)
+                .setNegativeButton("Start", (x, y) -> {
+                    try {
+                        new HandsRun(prefs, bot, task, conns, (b, summary) -> {
+                            List<Store.Msg> l = store.messages(b.id);
+                            l.add(new Store.Msg("assistant", "\u270B Hands: " + summary));
+                            store.saveMessages(b.id, l);
+                            if ("chat".equals(screen) && current != null && current.id.equals(b.id)) show("chat");
+                            toast(b.name + ": Hands finished");
+                        }).start();
+                        moveTaskToBack(true);
+                    } catch (Exception e) { notDone(errText(e)); }
+                }));
+    }
+
+    // ===== v0.6 profile helpers: shape, colour picker, personality, voice =====
+
+    private View shapeRow() {
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        for (int i = 0; i < Avatar.SHAPES.length; i++) {
+            final String id = Avatar.SHAPES[i];
+            boolean on = id.equals(editing.shape);
+            FrameLayout cell = new FrameLayout(this);
+            cell.setPadding(dp(3), dp(3), dp(3), dp(3));
+            if (on) cell.setBackground(rounded(c("#33D4AF37"), c(GOLD), 12));
+            View a = new View(this);
+            a.setBackground(new Avatar(editing.glyph, editing.color, editing.name, null, dens, serifSC).withLook(id, editing.hex));
+            cell.addView(a, new FrameLayout.LayoutParams(dp(40), dp(40)));
+            cell.setContentDescription("Shape: " + Avatar.SHAPE_NAMES[i] + (on ? ", selected" : ""));
+            cell.setOnClickListener(v -> { editing.shape = id; refreshLook(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48)); lp.rightMargin = dp(4);
+            row.addView(cell, lp);
+        }
+        hs.addView(row);
+        return hs;
+    }
+
+    private View colourPicker() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        TextView none = pill("None", editing.hex.isEmpty());
+        none.setOnClickListener(v -> { editing.hex = ""; refreshLook(); });
+        row.addView(none, pillParams());
+        for (final String h : Avatar.PRESET_HEX) {
+            View sw = new View(this);
+            sw.setBackground(rounded(Avatar.parseHex(h), h.equalsIgnoreCase(editing.hex) ? c(GOLD) : th.fieldStroke, 16));
+            sw.setContentDescription("Colour " + h + (h.equalsIgnoreCase(editing.hex) ? ", selected" : ""));
+            sw.setOnClickListener(v -> { editing.hex = h; refreshLook(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(32), dp(32)); lp.leftMargin = dp(6);
+            row.addView(sw, lp);
+        }
+        hs.addView(row);
+        col.addView(hs);
+        // hue + brightness sliders for any colour
+        float[] hsv = new float[]{0f, 0.75f, 0.85f};
+        Integer cur = Avatar.parseHex(editing.hex);
+        if (cur != null) Color.colorToHSV(cur, hsv);
+        final float[] h3 = hsv;
+        final android.widget.SeekBar hue = new android.widget.SeekBar(this), bri = new android.widget.SeekBar(this);
+        hue.setMax(360); hue.setProgress((int) h3[0]); hue.setContentDescription("Colour hue");
+        bri.setMax(100); bri.setProgress((int) (h3[2] * 100)); bri.setContentDescription("Colour brightness");
+        android.widget.SeekBar.OnSeekBarChangeListener l = new android.widget.SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(android.widget.SeekBar sb, int v, boolean user) {
+                if (!user) return;
+                int cc = Color.HSVToColor(new float[]{hue.getProgress(), 0.75f, Math.max(0.08f, bri.getProgress() / 100f)});
+                editing.hex = String.format(Locale.US, "#%06X", cc & 0xFFFFFF);
+                if (editPreview != null) editPreview.setBackground(Avatar.of(editing, store, dens, serifSC));
+            }
+            public void onStartTrackingTouch(android.widget.SeekBar sb) {}
+            public void onStopTrackingTouch(android.widget.SeekBar sb) { refreshLook(); }
+        };
+        hue.setOnSeekBarChangeListener(l); bri.setOnSeekBarChangeListener(l);
+        col.addView(dialogTextSmall("Hue")); col.addView(hue);
+        col.addView(dialogTextSmall("Brightness")); col.addView(bri);
+        return col;
+    }
+
+    private void pickPersonality(final Runnable after) {
+        LinearLayout box = dialogBox();
+        final AlertDialog[] d = new AlertDialog[1];
+        for (final Personalities.P pp : Personalities.ALL) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(12), dp(8), dp(12), dp(8));
+            boolean on = pp.id.equals(editing.personality);
+            card.setBackground(rounded(on ? c("#33D4AF37") : (th.night ? c("#99000000") : c("#FFFFFDF8")), on ? c(GOLD) : th.fieldStroke, 12));
+            TextView n = dialogTextSmall((on ? "\u2713 " : "") + pp.name);
+            n.setTypeface(Typeface.DEFAULT_BOLD); n.setTextColor(th.dialogAccent);
+            card.addView(n);
+            card.addView(dialogTextSmall(pp.line));
+            TextView ex = dialogTextSmall("\u201C" + pp.sample + "\u201D");
+            ex.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC));
+            card.addView(ex);
+            card.setContentDescription(pp.name + ". " + pp.line + ". Example: " + pp.sample);
+            card.setOnClickListener(v -> { editing.personality = pp.id; after.run(); if (d[0] != null) d[0].dismiss(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); lp.topMargin = dp(6);
+            box.addView(card, lp);
+        }
+        box.addView(dialogTextSmall("A personality changes how the bot talks. It never skips your confirms or your rules."));
+        d[0] = showThemed(themedDialog("Personality").setView(wrap(box)).setPositiveButton("Close", null).setNeutralButton("None", (x, y) -> { editing.personality = ""; after.run(); }));
+    }
+
+    /** On-device voices only (free, no network), with pitch, speed and a preview. */
+    private void pickVoice(final Runnable after) {
+        if (tts == null) { tts = new TextToSpeech(this, st -> ui.post(() -> { if (st == TextToSpeech.SUCCESS) pickVoice(after); else toast("Speech isn't available"); })); return; }
+        LinearLayout box = dialogBox();
+        final List<android.speech.tts.Voice> vs = new ArrayList<>();
+        try { for (android.speech.tts.Voice v : tts.getVoices()) if (!v.isNetworkConnectionRequired() && (v.getFeatures() == null || !v.getFeatures().contains("notInstalled"))) vs.add(v); } catch (Exception ignored) {}
+        java.util.Collections.sort(vs, (x, y) -> x.getName().compareTo(y.getName()));
+        final RadioGroup rg = new RadioGroup(this);
+        RadioButton def = new RadioButton(this); def.setId(5000); def.setText("Tablet default voice"); def.setTextColor(th.dialogText); rg.addView(def);
+        for (int i = 0; i < vs.size(); i++) {
+            RadioButton rb = new RadioButton(this); rb.setId(5001 + i);
+            rb.setText(vs.get(i).getLocale().getDisplayName() + " \u00B7 " + vs.get(i).getName()); rb.setTextColor(th.dialogText);
+            rg.addView(rb);
+            if (vs.get(i).getName().equals(editing.voice)) rg.check(5001 + i);
+        }
+        if (rg.getCheckedRadioButtonId() == -1) rg.check(5000);
+        final android.widget.SeekBar pitch = new android.widget.SeekBar(this), rate = new android.widget.SeekBar(this);
+        pitch.setMax(150); pitch.setProgress((int) (editing.pitch * 100) - 50); pitch.setContentDescription("Pitch");
+        rate.setMax(150); rate.setProgress((int) (editing.rate * 100) - 50); rate.setContentDescription("Speed");
+        box.addView(dialogTextSmall("Pitch")); box.addView(pitch);
+        box.addView(dialogTextSmall("Speed")); box.addView(rate);
+        final Runnable apply = () -> {
+            int id = rg.getCheckedRadioButtonId();
+            editing.voice = id > 5000 ? vs.get(id - 5001).getName() : "";
+            editing.pitch = (pitch.getProgress() + 50) / 100f; editing.rate = (rate.getProgress() + 50) / 100f;
+        };
+        addBtn(box, "\u25B6 Preview", v -> { apply.run(); speakAs(editing, "Hi, I'm " + (editing.name.isEmpty() ? "your new bot" : editing.name) + ". This is how I sound."); });
+        box.addView(dialogTextSmall("Voices on this tablet (" + vs.size() + "). They're free and work offline. More: Android Settings \u2192 Text-to-speech \u2192 install voice data."));
+        box.addView(rg);
+        showThemed(themedDialog("Voice").setView(wrap(box)).setPositiveButton("Use", (x, y) -> { apply.run(); after.run(); }).setNegativeButton("Cancel", null));
+    }
+
+    /** Speaks with a bot's own voice, pitch and speed (on-device TTS). */
+    void speakAs(Store.Bot b, final String text) {
+        if (tts == null) { tts = new TextToSpeech(this, st -> ui.post(() -> { if (st == TextToSpeech.SUCCESS) speakAs(b, text); else toast("Speech isn't available"); })); return; }
+        try {
+            tts.setLanguage(Locale.getDefault());
+            if (b != null && !b.voice.isEmpty()) for (android.speech.tts.Voice v : tts.getVoices()) if (v.getName().equals(b.voice)) { tts.setVoice(v); break; }
+            tts.setPitch(b == null ? 1f : b.pitch); tts.setSpeechRate(b == null ? 1f : b.rate);
+        } catch (Exception ignored) {}
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sb");
+    }
+
     private View choiceRow(final String[] ids, String[] names, String selected, final boolean glyph) {
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
@@ -1077,7 +1411,7 @@ public class MainActivity extends Activity {
             cell.setPadding(dp(3), dp(3), dp(3), dp(3));
             if (on) cell.setBackground(rounded(c("#33D4AF37"), c(GOLD), 26));
             View a = new View(this);
-            a.setBackground(new Avatar(glyph ? id : editing.glyph, glyph ? editing.color : id, editing.name, null, dens, serifSC));
+            a.setBackground(new Avatar(glyph ? id : editing.glyph, glyph ? editing.color : id, editing.name, null, dens, serifSC).withLook(editing.shape, glyph ? editing.hex : ""));
             cell.addView(a, new FrameLayout.LayoutParams(dp(40), dp(40)));
             cell.setContentDescription((glyph ? "Symbol: " : "Colour: ") + names[i] + (on ? ", selected" : ""));
             cell.setOnClickListener(v -> { if (glyph) { editing.glyph = id; editing.photo = null; } else editing.color = id; refreshLook(); });
@@ -1182,6 +1516,12 @@ public class MainActivity extends Activity {
             case "REMIND": return ("payment".equalsIgnoreCase(f[1]) ? "Payment reminder" : "Follow-up") + " for " + f[2] + "\n" + when(f[3]) + "\nDraft by " + f[4] + ": \u201C" + f[5] + "\u201D";
             case "EXPENSE": return f[1] + " " + f[2] + (f[3].isEmpty() ? "" : ", " + f[3]) + (f[4].isEmpty() ? "" : ", " + f[4]);
             case "EMAIL": case "POST": case "BUY": case "DELETE": case "DO": return describeConn(f);
+            case "APP_CHANGE": return f[1] + ": " + f[2] + "\n(You'll see the exact change and confirm before anything is built.)";
+            case "APP_CREATE": return f[1] + ": " + f[2];
+            case "APP_BUILD": case "APP_INSTALL": case "APP_REVERT": case "PLAY_UPLOAD": return f[1];
+            case "TERMUX": return f[1] + "\n(Asks you before it runs.)";
+            case "DRIVE": case "GMAIL": case "CLIP": case "KNOWLEDGE": return "Opens it in SourceBots.";
+            case "HANDS": return f[1] + "\n(Asks your permission first. A Stop button stays on screen.)";
             default: return "Today's agenda, unpaid orders, low stock and follow-ups, built from your saved records.";
         }
     }
@@ -1204,6 +1544,7 @@ public class MainActivity extends Activity {
     }
 
     private void confirmAction(final String[] f, String title, final String key, final Button btn) {
+        if (Actions.isTool(f[0])) { runTool(f); return; }
         if (isAutoConn(f[0])) { startConnAction(f, key, btn); return; }
         if ("BUY".equals(f[0]) || "DELETE".equals(f[0])) { confirmDanger(f, title, key, btn); return; }
         String again = prefs.getBoolean(key, false) ? "\n\nYou already did this once." : "";
@@ -1217,6 +1558,24 @@ public class MainActivity extends Activity {
                         if (r != null) toast(r);
                     } catch (Exception e) { showThemed(themedDialog("Not done").setView(dialogText(e.getMessage())).setPositiveButton("OK", null)); }
                 }).setNegativeButton("Cancel", null));
+    }
+
+    /** v0.6: bot tool cards open the matching screen; every change/build/install/upload/run is confirmed there. */
+    private void runTool(String[] f) {
+        switch (f[0]) {
+            case "APP_CHANGE": build().toolChange(f[1], f[2]); break;
+            case "APP_CREATE": build().toolCreate(f[1], f[2]); break;
+            case "APP_BUILD": build().toolBuild(f[1]); break;
+            case "APP_INSTALL": build().toolInstall(f[1]); break;
+            case "APP_REVERT": build().toolRevert(f[1]); break;
+            case "PLAY_UPLOAD": build().toolPlay(f[1]); break;
+            case "TERMUX": confirmTermux(f[1]); break;
+            case "DRIVE": showDrive(); break;
+            case "GMAIL": showGmail(); break;
+            case "CLIP": pickClipPictures(); break;
+            case "KNOWLEDGE": showKnowledge(); break;
+            case "HANDS": askHands(current, f[1]); break;
+        }
     }
 
     private boolean isAutoConn(String t) { return "EMAIL".equals(t) || "POST".equals(t) || "DO".equals(t); }
@@ -2209,6 +2568,7 @@ public class MainActivity extends Activity {
         pm.getMenu().add(0, 16, 0, "Connections…");
         pm.getMenu().add(0, 28, 0, "Change or create apps (GitHub)\u2026");
         pm.getMenu().add(0, 29, 0, "GitHub & Play Store setup\u2026");
+        pm.getMenu().add(0, 30, 0, "Hands (bots use the tablet)\u2026");
         pm.getMenu().add(0, 20, 0, "Updates (SourceBots, GSAI, Sevz)\u2026");
         pm.getMenu().add(0, 27, 0, "GSAI and Sevz knowledge\u2026");
         pm.getMenu().add(0, 21, 0, "Google Drive\u2026");
@@ -2238,6 +2598,7 @@ public class MainActivity extends Activity {
             else if (id == 27) showKnowledge();
             else if (id == 28) build().showApps();
             else if (id == 29) build().showSetup();
+            else if (id == 30) showHands();
             else if (id == 1) showThemed(themedDialog("Not yet").setView(wrap(withText(NOT_YET))).setPositiveButton("OK", null));
             else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.6 (UNTESTED on a device).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;

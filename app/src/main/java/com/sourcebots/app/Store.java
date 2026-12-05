@@ -19,6 +19,9 @@ final class Store {
         String id = UUID.randomUUID().toString();
         String name = "", tagline = "", instructions = "", greeting = "";
         String glyph = "star", color = "gold", card = "gilded", photo = null;
+        // v0.6 profile
+        String shape = "circle", hex = "", voice = "", job = "", description = "", personality = "", personalityCustom = "";
+        float pitch = 1f, rate = 1f;
         List<String> starters = new ArrayList<>();
         long created = System.currentTimeMillis();
 
@@ -26,6 +29,8 @@ final class Store {
             JSONObject o = new JSONObject().put("id", id).put("name", name).put("tagline", tagline).put("instructions", instructions)
                     .put("greeting", greeting).put("glyph", glyph).put("color", color).put("card", card).put("created", created);
             if (photo != null) o.put("photo", photo);
+            o.put("shape", shape).put("hex", hex).put("voice", voice).put("job", job).put("description", description)
+                    .put("personality", personality).put("personalityCustom", personalityCustom).put("pitch", (double) pitch).put("rate", (double) rate);
             JSONArray s = new JSONArray(); for (String x : starters) s.put(x); o.put("starters", s);
             return o;
         }
@@ -35,6 +40,9 @@ final class Store {
             b.instructions = o.optString("instructions"); b.greeting = o.optString("greeting");
             b.glyph = o.optString("glyph", "star"); b.color = o.optString("color", "gold"); b.card = o.optString("card", "gilded");
             b.photo = o.has("photo") ? o.optString("photo") : null; b.created = o.optLong("created", b.created);
+            b.shape = o.optString("shape", "circle"); b.hex = o.optString("hex", ""); b.voice = o.optString("voice", "");
+            b.job = o.optString("job", ""); b.description = o.optString("description", ""); b.personality = o.optString("personality", "");
+            b.personalityCustom = o.optString("personalityCustom", ""); b.pitch = (float) o.optDouble("pitch", 1); b.rate = (float) o.optDouble("rate", 1);
             JSONArray s = o.optJSONArray("starters");
             if (s != null) for (int i = 0; i < s.length(); i++) b.starters.add(s.optString(i));
             return b;
