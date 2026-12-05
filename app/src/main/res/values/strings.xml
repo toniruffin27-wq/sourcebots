@@ -2,4 +2,6 @@
 <resources>
     <string name="hands_label">SourceBots Hands</string>
     <string name="hands_description">Lets a SourceBots bot read the screen and tap, type, scroll and open apps to do a task you started and approved. Only in apps you allow, never in Settings or installers, never types passwords. A Stop button stays on screen while it works. Everything it does is listed in SourceBots\' Activity log.</string>
+    <string name="helper_label">SourceBots Helper bubble</string>
+    <string name="helper_description">A small bubble over other apps that reads the TEXT on your screen (never pictures) and explains it out loud when you ask, or as you go with Keep helping. It never reads password fields, secure screens, or banking, payment and wallet apps or screens: there it says \"I can\'t read this screen\". It can\'t tap or type. It checks whether a secure screen is showing with a test capture that is thrown away unseen. Start the bubble from SourceBots: More, then Helper bubble.</string>
 </resources>

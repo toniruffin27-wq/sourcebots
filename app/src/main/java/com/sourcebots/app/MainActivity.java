@@ -415,6 +415,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         if (callView != null) callView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);   // v0.7.2: call text stays hidden while locked
         if (floats != null) floats.setLocked(true);   // v0.7.3: floating windows hide whenever the app locks
+        HelperService.setAppLocked(true);   // v0.7.4: the helper bubble hides while SourceBots shows its lock
         lock.reset();
         lock.setVisibility(View.VISIBLE);
         lock.bringToFront();
@@ -426,6 +427,7 @@ public class MainActivity extends Activity {
         lock.setVisibility(View.GONE);
         if (callView != null) callView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         if (floats != null) floats.setLocked(false);
+        HelperService.setAppLocked(false);
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         locked = false;
     }
@@ -2835,6 +2837,7 @@ public class MainActivity extends Activity {
         pm.getMenu().add(0, 25, 0, "Today's report");
         pm.getMenu().add(0, 24, 0, "Permissions\u2026");
         pm.getMenu().add(0, 32, 0, "Floating windows\u2026");
+        pm.getMenu().add(0, 33, 0, "Helper bubble (over other apps)\u2026");
         pm.getMenu().add(0, 1, 0, "What works and what's not yet");
         pm.getMenu().add(0, 2, 0, "About SourceBots");
         pm.setOnMenuItemClickListener(it -> {
@@ -2859,8 +2862,9 @@ public class MainActivity extends Activity {
             else if (id == 29) build().showSetup();
             else if (id == 30) showHands();
             else if (id == 32) showFloatMenu();
+            else if (id == 33) showHelper();
             else if (id == 1) showThemed(themedDialog("Not yet").setView(wrap(withText(NOT_YET))).setPositiveButton("OK", null));
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.3 (UNTESTED on a device).\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.4 (UNTESTED on a device).\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
@@ -3240,6 +3244,26 @@ public class MainActivity extends Activity {
             addBtn(box, "Close all windows (" + open.size() + ")", v -> { closeDialogs(); floats.closeAll(); });
         }
         showThemed(themedDialog("Floating windows").setView(wrap(box)).setPositiveButton("Close", null));
+    }
+
+    /** v0.7.4: More \u2192 Helper bubble. She turns the accessibility service on herself; SourceBots only opens the Settings page. */
+    private void showHelper() {
+        LinearLayout box = dialogBox();
+        boolean svc = HelperService.isOn();
+        box.addView(dialogTextSmall("A small gold bubble over other apps. Tap it, then Read my screen or Ask (say your question). It reads only the TEXT on the screen through Android accessibility (never pictures) and answers out loud. Keep helping tells you about each new screen for up to 30 minutes.\n\n"
+                + "It never reads password fields, secure screens, the tablet's lock screen, or banking, payment and wallet apps or pages: there it says \u201cI can't read this screen.\u201d It can't tap or type. The screen text goes to the bot's brain (free online model, or Sev on the tablet) and is not saved. Long numbers and codes are hidden first.\n\n"
+                + "To spot secure screens Android only offers a test capture: the helper asks for one and throws it away unopened, so Android may list \u201ctake screenshots\u201d for it. It doesn't need the draw-over-apps permission.\n\n"
+                + "The bubble hides while SourceBots shows its lock and stops when the screen turns off."));
+        box.addView(dialogTextSmall("\nStep 1 \u2014 Accessibility: " + (svc ? "on \u2713" : "off. Open Accessibility settings, choose Installed apps (or Downloaded apps), SourceBots Helper bubble, and turn it on yourself. SourceBots never turns it on for you.")));
+        addBtn(box, "Open Accessibility settings", v -> {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception e) { toast("Open Android Settings \u2192 Accessibility"); }
+        });
+        boolean mic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        box.addView(dialogTextSmall("\nStep 2 (optional) \u2014 Microphone for Ask: " + (mic ? "allowed \u2713" : "not yet. Start a voice call once, or allow it in Android Settings \u2192 Apps \u2192 SourceBots \u2192 Permissions.")));
+        box.addView(dialogTextSmall("\nBubble: " + (HelperService.sessionWanted ? "showing" : "off")));
+        if (svc && !HelperService.sessionWanted) addBtn(box, "Show the bubble", v -> { closeDialogs(); HelperService.start(); toast("The bubble is on. Switch to another app and tap it."); });
+        if (HelperService.sessionWanted) addBtn(box, "Hide the bubble", v -> { closeDialogs(); HelperService.stop(); toast("Bubble off"); });
+        showThemed(themedDialog("Helper bubble").setView(wrap(box)).setPositiveButton("Close", null));
     }
 
     private void showReport() {
