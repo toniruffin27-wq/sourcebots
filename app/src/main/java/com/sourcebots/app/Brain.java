@@ -18,7 +18,9 @@ final class Brain {
     private Brain() {}
 
     static final String DEFAULT_BASE = "https://openrouter.ai/api/v1";
-    static final String DEFAULT_MODEL = "openrouter/auto";
+    static final String DEFAULT_MODEL = "";   // v0.6: empty = best free model; paid models only if Kate allows them
+    /** Which brain wrote the last answer (shown to Kate). */
+    static volatile String lastBrain = "";
 
     /** Every bot gets this in front of its own instructions. */
     static final String RULES =
@@ -51,13 +53,25 @@ final class Brain {
             + "ACTION: DO | connection name | k=v\n"
             + "Only use names and numbers the owner gave you or that appear in the records below. Never invent customers, prices, orders or connection names.";
 
-    static String mode(SharedPreferences p) { return p.getString("brain", "none"); }
+    // v0.6 brain modes. free = OpenRouter :free models with the tablet as backup (default); tablet = Sev llama-server only;
+    // paid = any allowed model, only after Kate confirms it costs money; sevz = Sev core bridge (ws 8080, older option).
+    static final String[] MODES = {"free", "tablet", "paid", "sevz"};
+    static final String[] MODE_LABELS = {"Free online (OpenRouter :free) with tablet fallback", "Tablet only (Sev, unlimited)", "Paid models allowed (costs money)", "Sevz core bridge (Sev's own memory, ws 8080)"};
+    static String mode(SharedPreferences p) {
+        String m = p.getString("brainMode", null);
+        if (m != null) return m;
+        String old = p.getString("brain", "none");   // v0.5 setting
+        return "sevz".equals(old) ? "sevz" : "free";
+    }
+    static String modeFor(SharedPreferences p, Store.Bot b) { String o = b == null ? "" : p.getString("brainMode:" + b.id, ""); return o.isEmpty() ? mode(p) : o; }
+    static String modeLabel(String m) { for (int i = 0; i < MODES.length; i++) if (MODES[i].equals(m)) return MODE_LABELS[i]; return m; }
 
     static String label(SharedPreferences p) {
         String m = mode(p);
-        if ("cloud".equals(m)) return KeyBox.has(p) ? "Cloud brain" : "Cloud: no key";
+        if ("tablet".equals(m)) return "Sev on tablet";
+        if ("paid".equals(m)) return "Paid allowed";
         if ("sevz".equals(m)) return "Sevz core";
-        return "No brain";
+        return "Free + tablet";
     }
 
     static String system(Store.Bot b, String records, String connections) {
@@ -67,18 +81,18 @@ final class Brain {
     }
 
     static String ask(SharedPreferences p, Store.Bot bot, List<Store.Msg> history, String records, String connections) throws Exception {
-        String m = mode(p);
-        if ("cloud".equals(m)) return cloud(p, bot, history, records, connections);
-        if ("sevz".equals(m)) return sevz(bot, history);
-        throw new Exception("No brain is chosen yet. Open Settings (the gear) and pick a brain.");
+        String m = modeFor(p, bot);
+        if ("sevz".equals(m)) { lastBrain = "Sevz core"; return sevz(bot, history); }
+        return cloud(p, bot, history, records, connections, "paid".equals(m), "tablet".equals(m));
     }
 
-    private static String cloud(SharedPreferences p, Store.Bot bot, List<Store.Msg> history, String records, String connections) throws Exception {
+    private static String cloud(SharedPreferences p, Store.Bot bot, List<Store.Msg> history, String records, String connections, boolean allowPaid, boolean tabletOnly) throws Exception {
         String key = KeyBox.get(p);
-        if (key == null || key.isEmpty()) throw new Exception("No key saved yet. Open Settings and type your own key for the cloud brain.");
         String base = p.getString("baseUrl", DEFAULT_BASE).trim().replaceAll("/+$", "");
         if (!base.startsWith("https://")) throw new Exception("The brain address must start with https://");
-        String model = p.getString("model", DEFAULT_MODEL).trim();
+        String model = FreeModels.resolve(p, p.getString("model", DEFAULT_MODEL), false);
+        String why = tabletOnly ? null : BuildLogic.refuseModel(model, allowPaid);
+        if (why != null) throw new Exception(why + " Open Settings to pick a free model.");
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role", "system").put("content", system(bot, records, connections)));
         int from = Math.max(0, history.size() - 24);
@@ -86,28 +100,42 @@ final class Brain {
             Store.Msg x = history.get(i);
             if ("user".equals(x.role) || "assistant".equals(x.role)) msgs.put(new JSONObject().put("role", x.role).put("content", x.text));
         }
+        if (tabletOnly) return local(msgs, "tablet only");
+        if (key == null || key.isEmpty()) return local(msgs, "no cloud key saved");
         JSONObject body = new JSONObject().put("model", model).put("messages", msgs);
-        HttpURLConnection c = (HttpURLConnection) new URL(base + "/chat/completions").openConnection();
-        c.setConnectTimeout(20000);
-        c.setReadTimeout(120000);
-        c.setRequestMethod("POST");
-        c.setDoOutput(true);
-        c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("Authorization", "Bearer " + key);
-        c.setRequestProperty("X-Title", "SourceBots");
-        try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
-        int code = c.getResponseCode();
-        String text = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
-        c.disconnect();
+        int code; String text;
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(base + "/chat/completions").openConnection();
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(120000);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("Authorization", "Bearer " + key);
+            c.setRequestProperty("X-Title", "SourceBots");
+            try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
+            code = c.getResponseCode();
+            text = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
+            c.disconnect();
+        } catch (java.io.IOException e) { return local(msgs, "offline or cloud unreachable"); }
         if (code == 401 || code == 403) throw new Exception("The brain refused the key (HTTP " + code + "). Check the key in Settings.");
-        if (code == 429) throw new Exception("The brain says too many requests or no credit left (HTTP 429).");
+        if (BuildLogic.shouldFallBack(code)) return local(msgs, code == 429 ? "free model rate-limited" : "cloud error " + code);
         if (code >= 400) throw new Exception("The brain answered with an error (HTTP " + code + "): " + snip(text));
         JSONObject r = new JSONObject(text);
         JSONArray ch = r.optJSONArray("choices");
-        if (ch == null || ch.length() == 0) throw new Exception("The brain sent back no answer.");
-        String out = ch.getJSONObject(0).optJSONObject("message") == null ? "" : ch.getJSONObject(0).getJSONObject("message").optString("content", "");
-        if (out.trim().isEmpty()) throw new Exception("The brain sent back an empty answer.");
+        String out = ch == null || ch.length() == 0 || ch.getJSONObject(0).optJSONObject("message") == null ? "" : ch.getJSONObject(0).getJSONObject("message").optString("content", "");
+        if (out.trim().isEmpty()) return local(msgs, "cloud sent an empty answer");
+        lastBrain = (BuildLogic.isFreeId(model) ? "Free cloud: " : "Paid cloud: ") + model;
         return out.trim();
+    }
+
+    /** On-device fallback; keeps only the system prompt and the last few turns (small context). */
+    private static String local(JSONArray msgs, String reason) throws Exception {
+        JSONArray small = new JSONArray();
+        small.put(msgs.get(0));
+        for (int i = Math.max(1, msgs.length() - 6); i < msgs.length(); i++) small.put(msgs.get(i));
+        lastBrain = LocalLlm.LABEL + " \u2014 " + reason;
+        return LocalLlm.chat(small, 1024);
     }
 
     private static String sevz(Store.Bot bot, List<Store.Msg> history) throws Exception {

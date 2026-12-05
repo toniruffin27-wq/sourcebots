@@ -76,17 +76,17 @@ public class MainActivity extends Activity {
             + "\u2022 Attaching files or photos to a chat: not yet\n"
             + "\u2022 Streaming replies word by word: not yet";
 
-    private Theme th;
+    Theme th;
     private float dens;
-    private SharedPreferences prefs;
+    SharedPreferences prefs;
     private Store store;
     private Biz biz;
-    private ConnRun conns;
+    ConnRun conns;
     private String bizTab = "Today";
     private Uri pendingDelFile;
     private Typeface script, serifSC;
-    private final Handler ui = new Handler(Looper.getMainLooper());
-    private final ExecutorService bg = Executors.newSingleThreadExecutor();
+    final Handler ui = new Handler(Looper.getMainLooper());
+    final ExecutorService bg = Executors.newSingleThreadExecutor();
     private TextToSpeech tts;
 
     private FrameLayout content;
@@ -112,8 +112,8 @@ public class MainActivity extends Activity {
     private LinearLayout lookBox;
     private View editPreview;
 
-    private int dp(float v) { return (int) (v * dens + 0.5f); }
-    private static int c(String h) { return Color.parseColor(h); }
+    int dp(float v) { return (int) (v * dens + 0.5f); }
+    static int c(String h) { return Color.parseColor(h); }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -592,7 +592,7 @@ public class MainActivity extends Activity {
             final String r = reply, er = err;
             ui.post(() -> {
                 workingBot = null;
-                if (r != null) { list.add(new Store.Msg("assistant", r)); store.saveMessages(bot.id, list); }
+                if (r != null) { list.add(new Store.Msg("assistant", r)); store.saveMessages(bot.id, list); if (!Brain.lastBrain.isEmpty()) toast("Answered by: " + Brain.lastBrain); }
                 if ("chat".equals(screen) && bot == current) {
                     show("chat");
                     if (er != null) addSystem(er, () -> ask(bot, list));
@@ -962,6 +962,9 @@ public class MainActivity extends Activity {
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(android.text.Editable s) { if (editing == null) return; editing.name = s.toString(); if ("initial".equals(editing.glyph) && editing.photo == null) refreshLook(); }
         });
+        section(box, "Brain");
+        final RadioGroup botBrain = brainPicker(prefs.getString("brainMode:" + editing.id, ""), true);
+        box.addView(botBrain);
         box.addView(dialogTextSmall("Bots can email, post, buy and delete for you through Connections, but Buy and Delete wait until you confirm. They never ask for passwords."));
         refreshLook();
         AlertDialog.Builder bld = themedDialog(create ? "Create a bot" : "Edit " + existing.name).setView(wrap(box))
@@ -979,6 +982,8 @@ public class MainActivity extends Activity {
             editing.starters.clear();
             for (String s : f[4].getText().toString().split("\n")) if (!s.trim().isEmpty()) editing.starters.add(s.trim());
             Store.Bot done = editing;
+            int bsel = botBrain.getCheckedRadioButtonId();
+            prefs.edit().putString("brainMode:" + done.id, bsel >= 3000 ? Brain.MODES[bsel - 3000] : "").apply();
             editing = null;
             d.dismiss();
             if (create) { store.bots.add(done); store.saveBots(); openBot(done); toast(name + " is ready"); }
@@ -2113,22 +2118,14 @@ public class MainActivity extends Activity {
     private void showSettings() {
         LinearLayout box = dialogBox();
         section(box, "Brain");
-        final RadioGroup rg = new RadioGroup(this);
-        String[] labels = {"No brain yet", "Cloud: OpenRouter-compatible, with your own key", "Sevz core on this tablet (ws://127.0.0.1:8080/ws)"};
-        final String[] ids = {"none", "cloud", "sevz"};
-        for (int i = 0; i < 3; i++) {
-            RadioButton rb = new RadioButton(this);
-            rb.setId(2000 + i);
-            rb.setText(labels[i]);
-            rb.setTextColor(th.dialogText);
-            rb.setButtonTintList(ColorStateList.valueOf(c(GOLD)));
-            rg.addView(rb);
-            if (ids[i].equals(Brain.mode(prefs))) rg.check(2000 + i);
-        }
+        box.addView(dialogTextSmall("For all bots unless a bot has its own setting (Edit bot \u2192 Brain). Paid is off unless you switch it on."));
+        final RadioGroup rg = brainPicker(Brain.mode(prefs), false);
         box.addView(rg);
         section(box, "Cloud brain");
         final EditText base = field(box, "Base URL (OpenAI-compatible)", prefs.getString("baseUrl", Brain.DEFAULT_BASE), false);
-        final EditText model = field(box, "Model", prefs.getString("model", Brain.DEFAULT_MODEL), false);
+        final EditText model = field(box, "Model (blank = best free model)", prefs.getString("model", Brain.DEFAULT_MODEL), false);
+        model.setHint("blank = best free model");
+        addBtn(box, "Pick a free model\u2026", v -> build().pickFreeModel(model, false));
         final EditText key = field(box, "Your key", "", true);
         key.setHint(KeyBox.has(prefs) ? "Saved and encrypted. Leave blank to keep it." : "Paste your key here");
         box.addView(dialogTextSmall("Your key is encrypted with Android Keystore on this tablet and only sent to the Base URL above. SourceBots ships with no key."));
@@ -2172,6 +2169,10 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lpLog = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
         lpLog.topMargin = dp(6);
         box.addView(logb, lpLog);
+        section(box, "GitHub & Play Store");
+        box.addView(dialogTextSmall("Change, build and install Great Source AI, Sevz, SourceBots and new apps through your private GitHub repos. Paste your GitHub token and AI key here."));
+        addBtn(box, "GitHub & Play Store\u2026", v -> { closeDialogs(); build().showSetup(); });
+        addBtn(box, "Change or create apps\u2026", v -> { closeDialogs(); build().showApps(); });
         section(box, "Sevz core");
         box.addView(dialogTextSmall("Uses Sev's brain running in Termux on this tablet. Start it with jarvis-start first. Sev answers with his own memory; the bot's name and instructions go in front of each message. Only the newest message is sent."));
         section(box, "What bots can do");
@@ -2183,7 +2184,11 @@ public class MainActivity extends Activity {
             String b = base.getText().toString().trim();
             if (!b.isEmpty() && !b.startsWith("https://")) { toast("Base URL must start with https:// (not saved)"); return; }
             String m = model.getText().toString().trim();
-            prefs.edit().putString("brain", sel >= 2000 ? ids[sel - 2000] : "none")
+            String mm = model.getText().toString().trim();
+            String bm = sel >= 3000 ? Brain.MODES[sel - 3000] : "free";
+            String whyM = BuildLogic.refuseModel(mm, "paid".equals(bm));
+            if (whyM != null) { toast(whyM + " (model not saved)"); m = ""; }
+            prefs.edit().putString("brainMode", bm)
                     .putString("baseUrl", b.isEmpty() ? Brain.DEFAULT_BASE : b)
                     .putString("model", m.isEmpty() ? Brain.DEFAULT_MODEL : m).apply();
             String k = key.getText().toString().trim();
@@ -2202,6 +2207,8 @@ public class MainActivity extends Activity {
         pm.getMenu().add(0, 14, 0, "Do…");
         pm.getMenu().add(0, 15, 0, "Activity log");
         pm.getMenu().add(0, 16, 0, "Connections…");
+        pm.getMenu().add(0, 28, 0, "Change or create apps (GitHub)\u2026");
+        pm.getMenu().add(0, 29, 0, "GitHub & Play Store setup\u2026");
         pm.getMenu().add(0, 20, 0, "Updates (SourceBots, GSAI, Sevz)\u2026");
         pm.getMenu().add(0, 27, 0, "GSAI and Sevz knowledge\u2026");
         pm.getMenu().add(0, 21, 0, "Google Drive\u2026");
@@ -2229,8 +2236,10 @@ public class MainActivity extends Activity {
             else if (id == 25) showReport();
             else if (id == 26) pickClipPictures();
             else if (id == 27) showKnowledge();
+            else if (id == 28) build().showApps();
+            else if (id == 29) build().showSetup();
             else if (id == 1) showThemed(themedDialog("Not yet").setView(wrap(withText(NOT_YET))).setPositiveButton("OK", null));
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.5 (UNTESTED on a device).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.6 (UNTESTED on a device).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
@@ -2238,7 +2247,7 @@ public class MainActivity extends Activity {
 
     // ===== v0.5: Updates, Drive, Gmail, Termux, Permissions, Report, Clips, Knowledge =====
 
-    private void addBtn(LinearLayout box, String label, View.OnClickListener l) {
+    void addBtn(LinearLayout box, String label, View.OnClickListener l) {
         Button b = goldButton(label);
         b.setAllCaps(false);
         b.setContentDescription(label);
@@ -2248,11 +2257,11 @@ public class MainActivity extends Activity {
         box.addView(b, lp);
     }
 
-    private void closeDialogs() { for (AlertDialog d : new ArrayList<>(dialogs)) d.dismiss(); }
+    void closeDialogs() { for (AlertDialog d : new ArrayList<>(dialogs)) d.dismiss(); }
 
-    private void notDone(String m) { showThemed(themedDialog("Not done").setView(dialogText(m == null ? "Unknown error" : m)).setPositiveButton("OK", null)); }
+    void notDone(String m) { showThemed(themedDialog("Not done").setView(dialogText(m == null ? "Unknown error" : m)).setPositiveButton("OK", null)); }
 
-    private static String errText(Exception e) { return e.getMessage() == null ? e.toString() : e.getMessage(); }
+    static String errText(Exception e) { return e.getMessage() == null ? e.toString() : e.getMessage(); }
 
     private void showUpdates() {
         LinearLayout box = dialogBox();
@@ -2313,12 +2322,46 @@ public class MainActivity extends Activity {
         showThemed(themedDialog("Updates").setView(wrap(box)).setPositiveButton("Close", null));
     }
 
-    private void openInstallPermission() {
+    void openInstallPermission() {
         try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); }
         catch (Exception e) { toast("Open Settings \u2192 Apps \u2192 SourceBots \u2192 Install unknown apps"); }
     }
 
     private Google.Flow gFlow;
+    private BuildUi buildUi;
+
+    /** v0.6 brain choice. ids 3000+i = Brain.MODES[i]; 2999 = use the global setting (per bot). Paid asks for a confirm first. */
+    RadioGroup brainPicker(String current, boolean withDefault) {
+        final RadioGroup rg = new RadioGroup(this);
+        if (withDefault) {
+            RadioButton d = new RadioButton(this); d.setId(2999); d.setText("Use the global setting (" + Brain.modeLabel(Brain.mode(prefs)) + ")");
+            d.setTextColor(th.dialogText); d.setButtonTintList(ColorStateList.valueOf(c(GOLD))); rg.addView(d);
+        }
+        for (int i = 0; i < Brain.MODES.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(3000 + i); rb.setText(Brain.MODE_LABELS[i]); rb.setTextColor(th.dialogText);
+            rb.setButtonTintList(ColorStateList.valueOf(c(GOLD)));
+            rg.addView(rb);
+        }
+        int idx = java.util.Arrays.asList(Brain.MODES).indexOf(current);
+        rg.check(idx >= 0 ? 3000 + idx : (withDefault ? 2999 : 3000));
+        final int[] last = {rg.getCheckedRadioButtonId()};
+        rg.setOnCheckedChangeListener((g, id) -> {
+            if (id == 3002 && last[0] != 3002) {
+                showThemed(themedDialog("Allow paid models?").setView(dialogText("Paid models cost money on your OpenRouter account every time a bot or a code change uses them. Free models and the tablet cost nothing. You can switch back anytime."))
+                        .setPositiveButton("Keep free", (x, y) -> g.check(last[0]))
+                        .setNegativeButton("Allow paid", (x, y) -> last[0] = 3002)
+                        .setOnCancelListener(x -> g.check(last[0])));
+                return;
+            }
+            last[0] = id;
+        });
+        rg.setPadding(0, 0, 0, dp(4));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rg.setLayoutParams(lp);
+        return rg;
+    }
+    BuildUi build() { if (buildUi == null) buildUi = new BuildUi(this); return buildUi; }
 
     private void showDrive() {
         LinearLayout box = dialogBox();
@@ -2388,7 +2431,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void saveToDownloads(File src, String name) throws Exception {
+    void saveToDownloads(File src, String name) throws Exception {
         android.content.ContentValues v = new android.content.ContentValues();
         v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
         v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/SourceBots/");
@@ -2631,7 +2674,7 @@ public class MainActivity extends Activity {
         else tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sb");
     }
 
-    private void copy(String s) {
+    void copy(String s) {
         ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("SourceBots", s));
         toast("Copied");
     }
@@ -2648,6 +2691,7 @@ public class MainActivity extends Activity {
         if (req == REQ_PHOTO && data.getData() != null) savePhoto(data.getData());
         if (req == REQ_DEL_FILE && data.getData() != null) finishDeleteFile(data.getData());
         if (req == REQ_DRIVE_UP && data.getData() != null) uploadToDrive(data.getData());
+        if (req == BuildUi.REQ_PLAY_JSON && data.getData() != null) build().onPlayJson(data.getData());
         if (req == REQ_CLIP_PICS) {
             List<Uri> us = new ArrayList<>();
             if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) us.add(data.getClipData().getItemAt(i).getUri());
@@ -2738,7 +2782,7 @@ public class MainActivity extends Activity {
         return g;
     }
 
-    private Button goldButton(String label) {
+    Button goldButton(String label) {
         Button b = new Button(this);
         b.setText(label);
         b.setTextColor(Color.BLACK);
@@ -2790,7 +2834,7 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    private AlertDialog.Builder themedDialog(String titleText) {
+    AlertDialog.Builder themedDialog(String titleText) {
         TextView t = new TextView(this);
         t.setText(titleText);
         t.setTextColor(th.dialogAccent);
@@ -2801,7 +2845,7 @@ public class MainActivity extends Activity {
         return new AlertDialog.Builder(this, style).setCustomTitle(t);
     }
 
-    private AlertDialog showThemed(AlertDialog.Builder b) {
+    AlertDialog showThemed(AlertDialog.Builder b) {
         final AlertDialog d = b.create();
         dialogs.add(d);
         d.setOnDismissListener(x -> dialogs.remove(d));
@@ -2816,18 +2860,18 @@ public class MainActivity extends Activity {
         return d;
     }
 
-    private LinearLayout dialogBox() {
+    LinearLayout dialogBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), 0, dp(20), dp(8));
         return box;
     }
 
-    private ScrollView wrap(View v) { ScrollView s = new ScrollView(this); s.addView(v); return s; }
+    ScrollView wrap(View v) { ScrollView s = new ScrollView(this); s.addView(v); return s; }
 
-    private LinearLayout withText(String s) { LinearLayout b = dialogBox(); b.addView(dialogTextSmall(s)); return b; }
+    LinearLayout withText(String s) { LinearLayout b = dialogBox(); b.addView(dialogTextSmall(s)); return b; }
 
-    private TextView dialogText(String s) {
+    TextView dialogText(String s) {
         TextView m = new TextView(this);
         m.setText(s);
         m.setTextColor(th.dialogText);
@@ -2836,7 +2880,7 @@ public class MainActivity extends Activity {
         return m;
     }
 
-    private TextView dialogTextSmall(String s) {
+    TextView dialogTextSmall(String s) {
         TextView m = new TextView(this);
         m.setText(s);
         m.setTextColor(th.dialogText);
@@ -2854,7 +2898,7 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    private EditText field(LinearLayout parent, String label, String value, boolean password) {
+    EditText field(LinearLayout parent, String label, String value, boolean password) {
         label(parent, label);
         EditText e = new EditText(this);
         e.setText(value);
@@ -2868,7 +2912,7 @@ public class MainActivity extends Activity {
         return e;
     }
 
-    private TextView section(LinearLayout parent, String title) {
+    TextView section(LinearLayout parent, String title) {
         TextView t = new TextView(this);
         t.setText(title);
         t.setTextColor(th.dialogAccent);
@@ -2884,7 +2928,7 @@ public class MainActivity extends Activity {
     }
 
     private void haptic(View v) { if (v != null) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); }
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
     private void scrollDown() { if (scroll != null) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN)); }
     private static String clip(String s, int n) { return s.length() > n ? s.substring(0, n - 1) + "\u2026" : s; }
     private static String join(List<String> l) { StringBuilder b = new StringBuilder(); for (String s : l) { if (b.length() > 0) b.append('\n'); b.append(s); } return b.toString(); }

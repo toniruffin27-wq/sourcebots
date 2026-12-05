@@ -1,4 +1,4 @@
-# GSAI and Sevz knowledge folder (SourceBots v0.5)
+# GSAI and Sevz knowledge folder (SourceBots v0.6)
 
 This folder lets SourceBots manage Kate's two other apps. **Keep the two apps separate**: separate source trees, separate packages, no shared files.
 No secrets are in this folder: no keystore password, no API key, no tokens. Values live only in the private keys folder on the shared computer; never recite them.
@@ -60,6 +60,14 @@ No secrets are in this folder: no keystore password, no API key, no tokens. Valu
 
 ## How SourceBots updates the apps (v0.5)
 More (⋮) > Updates. For each app: enter or keep the Drive file id, tap Download, then Install. SourceBots checks the package name and that the signer matches the installed app, then hands the file to Android's installer, which shows its own confirm. Nothing installs on its own and the app never changes its own code while running.
+
+## GitHub (v0.6): the main way to change and build the apps
+Private repos under `toniruffin27-wq`, each built by GitHub Actions on every push to `main` (signed APK + AAB published as a GitHub Release, tag `v<versionName>-<run>`):
+- Great Source AI: https://github.com/toniruffin27-wq/great-source-ai (from the v1.0.5 tree `/workspace/gsai-104-work`)
+- Sevz: https://github.com/toniruffin27-wq/sevz
+- SourceBots: https://github.com/toniruffin27-wq/sourcebots
+- New-app template: https://github.com/toniruffin27-wq/sourcebots-app-template
+See `01-GitHub-repos-and-builds.md` for the full flow. In the app: More (⋮) > Change or create apps.
 
 ## Notes in this folder
 GSAI-notes-*.md / .txt are copies of the GSAI handoff notes (lines naming other vendors removed).
