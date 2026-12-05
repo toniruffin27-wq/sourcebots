@@ -239,8 +239,7 @@ public class MainActivity extends Activity {
 
     private void setBrainMode(String m) {
         prefs.edit().putString("brainMode", m).apply();
-        brainPill.setText(Brain.label(prefs));
-        brainPill.setContentDescription("Brain: " + Brain.label(prefs) + ". Tap to switch, long-press for settings.");
+        show(screen);   // redraws the pill and the bot card's brain label
         String note = BrainCycle.explain(m);
         if (current != null && !prefs.getString("brainMode:" + current.id, "").isEmpty()) note += " " + current.name + " has its own brain setting, so it keeps that.";
         toast(note);
