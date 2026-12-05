@@ -109,6 +109,11 @@ public class MainActivity extends Activity {
     private boolean locked = true;
     private long stoppedAt = 0;
     private String pendingReminder = null, pendingSchedBot = null;
+    private FrameLayout frame, callView;   // v0.7.2: the full-screen call view sits under the lock
+    private TextView callStatus, callHeard, callSaid, callBrain, callName;
+    private Button callMute;
+    private View callAvatar;
+    private boolean pendingOpenCall = false;
     private String pendingShare = null;   // v0.7.1: text shared from another app, waiting for the lock + bot picker
     private String shareDraft = null;     // v0.7.1: draft to drop in the box of a bot created from the share picker
     private SchedUi schedUi;
@@ -156,6 +161,8 @@ public class MainActivity extends Activity {
         pendingReminder = getIntent().getStringExtra("reminder");
         pendingSchedBot = getIntent().getStringExtra("schedBot");
         if (b == null) takeShare(getIntent());
+        pendingOpenCall = getIntent().getBooleanExtra("openCall", false);
+        CallService.listener = callListener;
         Sched.onChange = () -> ui.post(this::schedChanged);
         if (sSkipLockOnce) { sSkipLockOnce = false; hideLock(); } else showLock();
     }
@@ -170,10 +177,11 @@ public class MainActivity extends Activity {
         if ("schedules".equals(screen) || ("chat".equals(screen) && current != null && workingBot == null)) show(screen);
     }
 
-    @Override protected void onDestroy() { Sched.onChange = null; if (tts != null) tts.shutdown(); bg.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (CallService.listener == callListener) CallService.listener = null; Sched.onChange = null; if (tts != null) tts.shutdown(); bg.shutdownNow(); super.onDestroy(); }
 
     @Override public void onBackPressed() {
         if (locked) { if (!lock.cancelChange()) moveTaskToBack(true); return; }
+        if (callView != null && callView.getVisibility() == View.VISIBLE) { hideCallView(); return; }
         if (!"chat".equals(screen)) show("chat"); else super.onBackPressed();
     }
 
@@ -190,6 +198,7 @@ public class MainActivity extends Activity {
         if (i.getStringExtra("reminder") != null) { pendingReminder = i.getStringExtra("reminder"); showLock(); }
         if (i.getStringExtra("schedBot") != null) { pendingSchedBot = i.getStringExtra("schedBot"); showLock(); }
         if (takeShare(i)) showLock();   // shared text always goes through the app lock first
+        if (i.getBooleanExtra("openCall", false)) { pendingOpenCall = true; if (!locked) unlockedCall(); }
     }
 
     /** v0.7.1: pick shared text out of an intent from ShareActivity. Returns true when there is some. */
@@ -245,6 +254,156 @@ public class MainActivity extends Activity {
         toast(note);
     }
 
+    // ===== v0.7.2 open dialogue (voice call) =====
+
+    private static final int REQ_CALL = 7202;
+
+    private final CallService.Listener callListener = new CallService.Listener() {
+        @Override public void onCallChanged() { refreshCallView(); }
+        @Override public void onCallSaved(String id) {
+            if (current != null && current.id.equals(id) && workingBot == null) { msgs = store.messages(id); if (!locked && "chat".equals(screen)) show("chat"); }
+        }
+        @Override public void onCallEnded(String why) {
+            if (callView != null) callView.setVisibility(View.GONE);
+            if (why != null && !why.isEmpty()) toast(why);
+            if (current != null && workingBot == null) { msgs = store.messages(current.id); if (!locked && "chat".equals(screen)) show("chat"); }
+        }
+    };
+
+    /** The call button: asks for the microphone once, then starts the call and shows the call screen. */
+    private void startCall() {
+        if (current == null) { toast("Create a bot first."); return; }
+        if (CallService.active && current.id.equals(CallService.botId)) { showCallView(); return; }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            List<String> ask = new ArrayList<>();
+            ask.add(android.Manifest.permission.RECORD_AUDIO);
+            if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) ask.add("android.permission.POST_NOTIFICATIONS");
+            requestPermissions(ask.toArray(new String[0]), REQ_CALL);
+            return;
+        }
+        if (CallService.active) toast("Ending the call with " + CallService.botName + " and calling " + current.name + ".");
+        CallService.start(this, current.id);
+        showCallView();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code != REQ_CALL) return;
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startCall();
+        else toast("Calls need the microphone. You can allow it in Android Settings \u2192 Apps \u2192 SourceBots \u2192 Permissions.");
+    }
+
+    private void unlockedCall() {
+        if (!pendingOpenCall) return;
+        pendingOpenCall = false;
+        if (CallService.active) showCallView();
+    }
+
+    private void showCallView() {
+        if (callView == null) buildCallView();
+        callView.setVisibility(View.VISIBLE);
+        lock.bringToFront();   // the lock always stays on top of the call screen
+        refreshCallView();
+    }
+
+    private void hideCallView() {
+        if (callView != null) callView.setVisibility(View.GONE);
+        if (CallService.active) toast("The call goes on. Open it again from the call button or the notification.");
+    }
+
+    private void buildCallView() {
+        callView = new FrameLayout(this);
+        callView.setClickable(true);   // nothing behind it can be tapped
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{c("#FF1E2A4A"), c("#FF111521"), c("#FF2A1E14")});
+        callView.setBackground(g);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(dp(24), dp(36), dp(24), dp(24));
+        TextView top = new TextView(this);
+        top.setText("Open dialogue");
+        top.setTypeface(serifSC); top.setTextSize(18); top.setTextColor(c("#FFE8CF8A")); top.setGravity(Gravity.CENTER);
+        col.addView(top);
+        callAvatar = new View(this);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(132), dp(132));
+        ap.topMargin = dp(28);
+        col.addView(callAvatar, ap);
+        callName = new TextView(this);
+        callName.setTypeface(script); callName.setTextSize(44); callName.setTextColor(c("#FFF3E2B3")); callName.setGravity(Gravity.CENTER);
+        col.addView(callName);
+        callStatus = new TextView(this);
+        callStatus.setTextSize(17); callStatus.setTextColor(Color.BLACK); callStatus.setGravity(Gravity.CENTER);
+        callStatus.setPadding(dp(18), dp(6), dp(18), dp(6));
+        callStatus.setBackground(goldFill());
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sp.topMargin = dp(10);
+        col.addView(callStatus, sp);
+        callBrain = new TextView(this);
+        callBrain.setTextSize(12); callBrain.setTextColor(c("#B3F3E2B3")); callBrain.setGravity(Gravity.CENTER);
+        callBrain.setPadding(0, dp(6), 0, dp(10));
+        col.addView(callBrain);
+        ScrollView sc = new ScrollView(this);
+        LinearLayout talk = new LinearLayout(this);
+        talk.setOrientation(LinearLayout.VERTICAL);
+        callHeard = new TextView(this);
+        callHeard.setTextSize(16); callHeard.setTextColor(c("#FFD9E4FF"));
+        callHeard.setPadding(dp(14), dp(10), dp(14), dp(10));
+        callHeard.setBackground(rounded(c("#33FFFFFF"), c("#66C9A24A"), 14));
+        talk.addView(callHeard);
+        callSaid = new TextView(this);
+        callSaid.setTextSize(18); callSaid.setTextColor(c("#FFFFF6E0"));
+        callSaid.setPadding(dp(14), dp(10), dp(14), dp(10));
+        callSaid.setBackground(rounded(c("#22D4AF37"), c("#99C9A24A"), 14));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tp.topMargin = dp(10);
+        talk.addView(callSaid, tp);
+        sc.addView(talk);
+        col.addView(sc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        TextView tip = new TextView(this);
+        tip.setText("Just talk. Speak over the bot to interrupt it; say \u201Cstop\u201D to quiet it or \u201Chang up\u201D to end. The call keeps going while you use other apps. Calls never send, buy, delete or run actions.");
+        tip.setTextSize(12); tip.setTextColor(c("#99F3E2B3")); tip.setGravity(Gravity.CENTER);
+        tip.setPadding(0, dp(10), 0, dp(12));
+        col.addView(tip);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER);
+        callMute = goldButton("Mute");
+        callMute.setOnClickListener(v -> { haptic(v); CallService.toggleMute(this); });
+        Button hide = goldButton("Hide");
+        hide.setContentDescription("Hide the call screen; the call goes on");
+        hide.setOnClickListener(v -> { haptic(v); hideCallView(); });
+        Button endB = new Button(this);
+        endB.setText("End call");
+        endB.setTextColor(Color.WHITE);
+        endB.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        endB.setPadding(dp(18), 0, dp(18), 0);
+        endB.setBackground(rounded(c("#FFC62828"), c("#FFE8CF8A"), 24));
+        endB.setOnClickListener(v -> { haptic(v); CallService.end(this); callView.setVisibility(View.GONE); });
+        for (View v : new View[]{callMute, hide, endB}) {
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52));
+            bp.leftMargin = dp(8); bp.rightMargin = dp(8);
+            row.addView(v, bp);
+        }
+        col.addView(row);
+        callView.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        frame.addView(callView, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        callView.setVisibility(View.GONE);
+    }
+
+    private void refreshCallView() {
+        if (callView == null || callView.getVisibility() != View.VISIBLE) return;
+        Store.Bot b = CallService.botId == null ? null : store.bot(CallService.botId);
+        if (b != null) { callAvatar.setBackground(Avatar.of(b, store, dens, serifSC)); callAvatar.setContentDescription(Avatar.describe(b)); }
+        callName.setText(CallService.botName);
+        String st = !CallService.active ? "Call ended" : CallService.muted ? "Muted" : CallService.label(CallService.state) + (CallService.state == CallService.State.LISTENING || CallService.state == CallService.State.THINKING ? "\u2026" : "");
+        callStatus.setText(st);
+        callStatus.setContentDescription("Call status: " + st);
+        callBrain.setText(CallService.brain.isEmpty() ? "Free models first, Sev on the tablet as fallback" : "Answered by: " + CallService.brain);
+        callHeard.setText(CallService.heard.isEmpty() ? "You: \u2026" : "You: " + CallService.heard);
+        callSaid.setText(CallService.said.isEmpty() ? CallService.botName + ": \u2026" : CallService.botName + ": " + CallService.said);
+        callMute.setText(CallService.muted ? "Unmute" : "Mute");
+        callMute.setContentDescription(CallService.muted ? "Unmute the microphone" : "Mute the microphone");
+    }
+
     /** Lock covers everything (dialogs closed, screenshots blocked) until the code is right. */
     private void showLock() {
         for (AlertDialog d : new ArrayList<>(dialogs)) try { d.dismiss(); } catch (Exception ignored) {}
@@ -252,6 +411,7 @@ public class MainActivity extends Activity {
         android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (im != null) im.hideSoftInputFromWindow(lock.getWindowToken(), 0);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        if (callView != null) callView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);   // v0.7.2: call text stays hidden while locked
         lock.reset();
         lock.setVisibility(View.VISIBLE);
         lock.bringToFront();
@@ -261,12 +421,14 @@ public class MainActivity extends Activity {
 
     private void hideLock() {
         lock.setVisibility(View.GONE);
+        if (callView != null) callView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         locked = false;
     }
 
     private void unlocked() {
         hideLock();
+        unlockedCall();
         offerShare();
         String sb = pendingSchedBot;
         pendingSchedBot = null;
@@ -397,6 +559,10 @@ public class MainActivity extends Activity {
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
         input.setTextSize(15);
         inputBar.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        ImageButton call = barButton(android.R.drawable.ic_menu_call, "Open dialogue: a voice call with this bot", v -> { haptic(v); startCall(); });   // v0.7.2
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(36), dp(44));
+        cp.leftMargin = dp(2);
+        inputBar.addView(call, cp);
         ImageButton mic = barButton(android.R.drawable.ic_btn_speak_now, "Voice input", v -> startVoice());
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(36), dp(44));
         mp.leftMargin = dp(2);
@@ -409,7 +575,7 @@ public class MainActivity extends Activity {
         inputBar.addView(send, sp);
         rightCol.addView(inputBar);
         setSidebar(prefs.getBoolean("sidebarOpen", getResources().getConfiguration().screenWidthDp >= 600));
-        FrameLayout frame = new FrameLayout(this);
+        frame = new FrameLayout(this);
         frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         lock = new AppLock(this, prefs, dens, serifSC, script, this::unlocked);
         frame.addView(lock, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -2684,7 +2850,7 @@ public class MainActivity extends Activity {
             else if (id == 29) build().showSetup();
             else if (id == 30) showHands();
             else if (id == 1) showThemed(themedDialog("Not yet").setView(wrap(withText(NOT_YET))).setPositiveButton("OK", null));
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.1 (UNTESTED on a device).\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.2 (UNTESTED on a device).\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();

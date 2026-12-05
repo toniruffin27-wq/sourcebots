@@ -27,7 +27,7 @@ jobs:
         env:
           NEEDS_NDK: "false"
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1" > /dev/null
-      - name: Unit tests (parsing, verification, diff, sealed box, hands, schedules, share, brain pill)
+      - name: Unit tests (parsing, verification, diff, sealed box, hands, schedules, share, brain pill, open dialogue)
         run: |
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/SealedBox.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/ShareLogic.java app/src/main/java/com/sourcebots/app/BrainCycle.java tests/ShareLogicTest.java tests/BrainCycleTest.java tests/BuildLogicTest.java tests/UpdateLogicTest.java tests/HandsLogicTest.java tests/SchedLogicTest.java
           java -cp /tmp/ut com.sourcebots.app.BuildLogicTest
@@ -35,6 +35,11 @@ jobs:
           java -cp /tmp/ut com.sourcebots.app.HandsLogicTest
           java -cp /tmp/ut com.sourcebots.app.ShareLogicTest
           java -cp /tmp/ut com.sourcebots.app.BrainCycleTest
+          javac -d /tmp/ut app/src/main/java/com/sourcebots/app/DialogueLogic.java tests/DialogueLogicTest.java
+          java -cp /tmp/ut com.sourcebots.app.DialogueLogicTest
+          curl -fsSL -o /tmp/json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          javac -d /tmp/ut -cp /tmp/json.jar app/src/main/java/com/sourcebots/app/DialogueStream.java tests/DialogueStreamTest.java
+          java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.DialogueStreamTest
           TZ=America/New_York java -cp /tmp/ut com.sourcebots.app.SchedLogicTest
           TZ=UTC java -cp /tmp/ut com.sourcebots.app.SchedLogicTest
       - name: Signing key from secrets
