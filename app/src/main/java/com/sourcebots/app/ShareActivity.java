@@ -13,10 +13,20 @@ import android.widget.Toast;
 public class ShareActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        take(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); take(i); }
+
+    private void take(Intent in) {
         String text = "";
         try {
-            Intent in = getIntent();
-            if (in != null && ShareLogic.isTextShare(in.getAction(), in.getType())) text = ShareLogic.clean(in.getCharSequenceExtra(Intent.EXTRA_TEXT));
+            if (in != null && ShareLogic.isTextShare(in.getAction(), in.getType())) {
+                // v0.7.9: always this intent's own text (CharSequence, String, then ClipData), never an older share
+                CharSequence clip = null;
+                if (in.getClipData() != null && in.getClipData().getItemCount() > 0) clip = in.getClipData().getItemAt(0).coerceToText(this);
+                text = ShareLogic.pick(in.getCharSequenceExtra(Intent.EXTRA_TEXT), in.getStringExtra(Intent.EXTRA_TEXT), clip);
+            }
         } catch (Exception ignored) {}
         if (text.isEmpty()) {
             Toast.makeText(this, "SourceBots can only take shared text.", Toast.LENGTH_LONG).show();

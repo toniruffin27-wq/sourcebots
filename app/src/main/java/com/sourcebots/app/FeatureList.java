@@ -5,7 +5,7 @@ public class FeatureList {
     public static final String BUILT = "built";
     public static final String DOABLE = "doable";
     public static final String DECLINED = "declined";
-    public static final String VERSION = "0.7.8";
+    public static final String VERSION = "0.7.9";
 
     public static final class Item {
         public final String name, status, api, note;
@@ -91,6 +91,9 @@ public class FeatureList {
         i("Secure hand-over panel for logins and cards", BUILT,
             "a FLAG_SECURE Activity, Android Keystore (AES-GCM), ClipboardManager (sensitive clip, cleared after 45 s)",
             "Logins and cards are encrypted on this tablet. Bots only see placeholders like {{login:netflix}}. You copy a value yourself, or a connection you wrote fills it in after you confirm."),
+        i("Great Source sends to a named bot", BUILT,
+            "exported activity for com.sourcebots.action.SEND_TO_BOT, getCallingPackage / getLaunchedFromPackage / getReferrer, PackageManager GET_SIGNING_CERTIFICATES",
+            "\"Send that to my bot Robert\" in Great Source: the app lock first, then the nearest bot name (or a picker). It starts the bot only when Android confirms the real Great Source app sent it and you allowed it; otherwise it's a draft. Tap-gates stay."),
         i("Rundown of today, read aloud", BUILT,
             "TextToSpeech with UtteranceProgressListener, files/activity.json, Termux RUN_COMMAND with a result PendingIntent",
             "More \u2192 Rundown. A window listing only what was logged today (SourceBots' activity log, plus Sev's logs pulled through a Termux line you confirm), read aloud entry by entry with Play, Pause, Previous, Next and Stop. An empty day says Nothing was logged today."),

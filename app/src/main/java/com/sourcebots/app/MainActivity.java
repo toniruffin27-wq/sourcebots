@@ -111,6 +111,7 @@ public class MainActivity extends Activity {
     private Button callMute;
     private View callAvatar;
     private boolean pendingOpenCall = false;
+    private BotHandoffActivity.Pending pendingHandoff = null;   // v0.7.9: Great Source -> named bot, waiting for the lock
     private String pendingShare = null;   // v0.7.1: text shared from another app, waiting for the lock + bot picker
     private String shareDraft = null;     // v0.7.1: draft to drop in the box of a bot created from the share picker
     private SchedUi schedUi;
@@ -159,6 +160,7 @@ public class MainActivity extends Activity {
         pendingSchedBot = getIntent().getStringExtra("schedBot");
         pendingPayments = getIntent().getBooleanExtra("openPayments", false);   // v0.7.7
         if (b == null) takeShare(getIntent());
+        if (b == null) takeHandoff(getIntent());
         pendingOpenCall = getIntent().getBooleanExtra("openCall", false);
         CallService.listener = callListener;
         Sched.onChange = () -> ui.post(this::schedChanged);
@@ -197,6 +199,7 @@ public class MainActivity extends Activity {
         if (i.getStringExtra("schedBot") != null) { pendingSchedBot = i.getStringExtra("schedBot"); showLock(); }
         if (i.getBooleanExtra("openPayments", false)) { pendingPayments = true; showLock(); }   // v0.7.7: payments open only after the app lock
         if (takeShare(i)) showLock();   // shared text always goes through the app lock first
+        if (takeHandoff(i)) showLock();   // v0.7.9: a Great Source hand-off also waits for the app lock
         if (i.getBooleanExtra("openCall", false)) { pendingOpenCall = true; if (!locked) unlockedCall(); }
     }
 
@@ -205,9 +208,73 @@ public class MainActivity extends Activity {
         if (i == null) return false;
         String t = ShareLogic.clean(i.getStringExtra(ShareLogic.EXTRA));
         i.removeExtra(ShareLogic.EXTRA);
+        if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;   // v0.7.9: reopened from Recents: an old share, not a new one
         if (t.isEmpty()) return false;
         pendingShare = t;
         return true;
+    }
+
+    /** v0.7.9: a Great Source hand-off arrives only in memory from BotHandoffActivity, matched by a one-time token. */
+    private boolean takeHandoff(Intent i) {
+        if (i == null) return false;
+        String tok = i.getStringExtra(BotHandoffActivity.X_TOKEN);
+        i.removeExtra(BotHandoffActivity.X_TOKEN);
+        BotHandoffActivity.Pending p = BotHandoffActivity.pending;
+        if (tok == null || p == null || !tok.equals(p.token)) return false;
+        BotHandoffActivity.pending = null;
+        pendingHandoff = p;
+        return true;
+    }
+
+    /** v0.7.9: after unlock, find the bot Great Source named; start it only when the caller was verified and she allowed it. */
+    private void offerHandoff() {
+        final BotHandoffActivity.Pending h = pendingHandoff;
+        pendingHandoff = null;
+        if (h == null) return;
+        if (store.bots.isEmpty()) {
+            showThemed(themedDialog("No bots yet").setView(dialogText("Great Source sent something for a bot, but there is no bot yet. Create one and the text will wait in its message box as a draft. Nothing is sent until you tap SEND."))
+                    .setPositiveButton("Create a bot", (x, y) -> { shareDraft = h.text; editBot(null); })
+                    .setNegativeButton("Cancel", null));
+            return;
+        }
+        boolean allowed = prefs.getBoolean(HandoffLogic.PREF_ALLOW, false);
+        if (h.verdict.callerTrusted && !allowed && !prefs.getBoolean(HandoffLogic.PREF_ASKED, false)) {
+            prefs.edit().putBoolean(HandoffLogic.PREF_ASKED, true).apply();
+            showThemed(themedDialog("Let Great Source start your bots?").setView(dialogText(
+                    "When you tell Great Source \"send that to my bot ...\", the text would go to that bot as your message right away and the bot would start answering. "
+                    + "Buy, Delete, Install, Hands, Termux and app builds still stop for your tap. You can change this in Permissions.\n\nNot now: it waits as a draft until you tap SEND."))
+                    .setPositiveButton("Not now", (x, y) -> routeHandoff(h, false))
+                    .setNegativeButton("Allow", (x, y) -> { prefs.edit().putBoolean(HandoffLogic.PREF_ALLOW, true).apply(); routeHandoff(h, true); }));
+            return;
+        }
+        routeHandoff(h, h.verdict.decision == HandoffLogic.Decision.START);
+    }
+
+    private void routeHandoff(final BotHandoffActivity.Pending h, final boolean start) {
+        final List<Store.Bot> bots = new ArrayList<>(store.bots);
+        List<String> names = new ArrayList<>();
+        for (Store.Bot b : bots) names.add(b.name);
+        final BotMatch.Result r = BotMatch.match(h.botName, names);
+        if (r.clear >= 0) { handTo(bots.get(r.clear), h, start); return; }
+        String[] items = new String[r.ranked.size()];
+        for (int k = 0; k < items.length; k++) items[k] = r.ranked.get(k).name;
+        showThemed(themedDialog("Send to which bot?" + (h.botName.isEmpty() ? "" : " (you said \u201c" + h.botName + "\u201d)")).setItems(items, (x, which) -> handTo(bots.get(r.ranked.get(which).index), h, start))
+                .setNegativeButton("Cancel", (x, y) -> conns.log("HANDOFF", null, "Great Source \u2192 (no bot picked), asked for \"" + h.botName + "\"", "Cancelled", false)));
+    }
+
+    private void handTo(Store.Bot bot, BotHandoffActivity.Pending h, boolean start) {
+        openBot(bot);
+        input.setText(h.text);
+        input.setSelection(input.getText().length());
+        String what = "Great Source \u2192 " + bot.name + (h.botName.isEmpty() ? "" : " (asked for \"" + h.botName + "\")") + ", " + h.text.length() + " characters";
+        if (start && workingBot == null) {
+            conns.log("HANDOFF", null, what, "Sent as your message; the bot started", true);
+            onSend();   // same path as her SEND: the secret filter and every tap-gate still apply
+        } else {
+            String why = start ? "another bot is still working" : h.verdict.reason;
+            conns.log("HANDOFF", null, what, "Draft waiting for SEND (" + why + ")", true);
+            toast("From Great Source: draft ready for " + bot.name + ". Nothing is sent until you tap SEND.");
+        }
     }
 
     /** v0.7.1: after unlock, ask which bot gets the shared text. It lands in that bot's message box as a draft; nothing is sent. */
@@ -433,6 +500,7 @@ public class MainActivity extends Activity {
         hideLock();
         unlockedCall();
         offerShare();
+        offerHandoff();
         String sb = pendingSchedBot;
         pendingSchedBot = null;
         if (pendingPayments) { pendingPayments = false; new PayUi(this).show(); }
@@ -2932,7 +3000,7 @@ public class MainActivity extends Activity {
             else if (id == 35) new PayUi(this).show();
             else if (id == 36) new RundownUi(this).show();
             else if (id == 1) show("works");
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.8 (UNTESTED on a device).\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.9 (UNTESTED on a device).\nNew in 0.7.9: Great Source can send something to a named bot (\"send that to my bot Robert\"). After the app lock it goes to the nearest bot name, or asks which bot. It starts the bot only if Android confirms it came from the real Great Source app and you allowed it in Permissions; otherwise it waits as a draft for SEND. Buy, Delete, Install, Hands, Termux and app builds still stop for your tap.\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
@@ -3274,6 +3342,15 @@ public class MainActivity extends Activity {
         box.addView(dialogTextSmall("Also needs this one-time line in Termux (copy it, paste it in Termux yourself):\n" + UpdateLogic.TERMUX_SETUP_LINE));
         if (!tmx) addBtn(box, "Allow", v -> requestPermissions(new String[]{UpdateLogic.TERMUX_PERMISSION}, 8));
         addBtn(box, "Copy the Termux line", v -> copy(UpdateLogic.TERMUX_SETUP_LINE));
+        final boolean gsOn = prefs.getBoolean(HandoffLogic.PREF_ALLOW, false);
+        section(box, "Great Source starts bots " + (gsOn ? "\u2713" : "\u2717"));
+        box.addView(dialogTextSmall("When on, \"send that to my bot Robert\" in Great Source sends the text to Robert as your message and he starts at once, only if Android confirms it came from the real Great Source app. When off, it waits as a draft until you tap SEND. Buy, Delete, Install, Hands, Termux and app builds always stop for your tap."));
+        addBtn(box, gsOn ? "Turn off" : "Let Great Source start your bots\u2026", v -> {
+            if (gsOn) { prefs.edit().putBoolean(HandoffLogic.PREF_ALLOW, false).putBoolean(HandoffLogic.PREF_ASKED, true).apply(); closeDialogs(); showPermissions(); return; }
+            showThemed(themedDialog("Let Great Source start your bots?").setView(dialogText("Text Great Source sends to a named bot will be sent as your message right away. Every tap-gate stays."))
+                    .setPositiveButton("Cancel", null)
+                    .setNegativeButton("Allow", (x, y) -> { prefs.edit().putBoolean(HandoffLogic.PREF_ALLOW, true).putBoolean(HandoffLogic.PREF_ASKED, true).apply(); closeDialogs(); showPermissions(); }));
+        });
         section(box, "Google Drive " + (Google.connected(prefs) ? "\u2713" : "\u2717"));
         addBtn(box, "Google Drive\u2026", v -> showDrive());
         section(box, "Gmail " + (KeyBox.hasSecret(prefs, S_GMAIL) ? "\u2713" : "\u2717"));
