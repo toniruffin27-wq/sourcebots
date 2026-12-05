@@ -1,0 +1,253 @@
+package com.sourcebots.app;
+
+import android.animation.ObjectAnimator;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+
+/**
+ * Full-screen code pad. Out of the box the code is the owner's chosen default; only its salted SHA-256 hash ships here.
+ * Settings > Change code replaces it with a new salted hash. 5 wrong tries = 30 s wait (kept across restarts).
+ */
+final class AppLock extends FrameLayout {
+    interface Done { void unlocked(); }
+
+    static final long LOCKOUT_MS = 30_000L;
+    /** Default code, stored only as SHA-256(DEFAULT_SALT + code). */
+    static final String DEFAULT_SALT = "sb-lock-v1-7f3c9a2e";
+    static final String DEFAULT_HASH = "211568db86682e365357babf05acd1263c454b57dc581b55a484de5a3d80857c";
+    private final SharedPreferences p;
+    private final float dens;
+    private final Done done;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final TextView title, dots, status;
+    private final LinearLayout pad;
+    private final StringBuilder entry = new StringBuilder();
+    private String firstPin = null;   // change code: first entry of the new code
+    private boolean newCode = false;  // change code: now typing the new code
+    private Runnable verifyOverride = null;
+
+    static String hash(String salt, String pin) {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest((salt + pin).getBytes("UTF-8"));
+            StringBuilder b = new StringBuilder(); for (byte x : h) b.append(String.format("%02x", x)); return b.toString();
+        } catch (Exception e) { throw new RuntimeException(e); }
+    }
+
+    static boolean check(SharedPreferences p, String pin) {
+        String salt = p.getString("lockSalt", DEFAULT_SALT), h = p.getString("lockHash", DEFAULT_HASH);
+        return MessageDigest.isEqual(hash(salt, pin).getBytes(), h.getBytes());
+    }
+
+    static void setPin(SharedPreferences p, String pin) {
+        byte[] s = new byte[16]; new SecureRandom().nextBytes(s);
+        String salt = Base64.encodeToString(s, Base64.NO_WRAP);
+        p.edit().putString("lockSalt", salt).putString("lockHash", hash(salt, pin)).putInt("lockFails", 0).putLong("lockUntil", 0).apply();
+    }
+
+    AppLock(Context ctx, SharedPreferences prefs, float density, Typeface serif, Typeface script, Done done) {
+        super(ctx);
+        p = prefs; dens = density; this.done = done;
+        setBackground(new Backdrop(Theme.get(true), Backdrop.Kind.LOCK, density, null));
+        setClickable(true);
+        setFocusable(true);
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView logo = new TextView(ctx);
+        logo.setText("SourceBots");
+        logo.setTypeface(script);
+        logo.setTextSize(48);
+        logo.setTextColor(Color.parseColor("#D4AF37"));
+        logo.setShadowLayer(12f, 0, 0, Color.argb(190, 212, 175, 55));
+        logo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        col.addView(logo);
+        title = new TextView(ctx);
+        title.setTextColor(Color.parseColor("#FAEBC8"));
+        title.setTextSize(18);
+        title.setGravity(Gravity.CENTER);
+        title.setTypeface(serif);
+        title.setPadding(dp(16), dp(4), dp(16), dp(10));
+        title.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        col.addView(title);
+        dots = new TextView(ctx);
+        dots.setTextColor(Color.parseColor("#D4AF37"));
+        dots.setTextSize(30);
+        dots.setGravity(Gravity.CENTER);
+        dots.setLetterSpacing(0.4f);
+        col.addView(dots, new LinearLayout.LayoutParams(dp(260), dp(48)));
+        status = new TextView(ctx);
+        status.setTextColor(Color.parseColor("#FF8A8A"));
+        status.setTextSize(15);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(0, dp(4), 0, dp(10));
+        status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_ASSERTIVE);
+        col.addView(status);
+        pad = new LinearLayout(ctx);
+        pad.setOrientation(LinearLayout.VERTICAL);
+        String[] keys = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "<"};
+        for (int r = 0; r < 4; r++) {
+            LinearLayout row = new LinearLayout(ctx);
+            for (int c = 0; c < 3; c++) {
+                final String k = keys[r * 3 + c];
+                TextView b = new TextView(ctx);
+                b.setText("<".equals(k) ? "\u232B" : "C".equals(k) ? "Clear" : k);
+                b.setTextSize("C".equals(k) ? 16 : 26);
+                b.setTextColor("C".equals(k) || "<".equals(k) ? Color.parseColor("#F3E2B3") : Color.BLACK);
+                b.setGravity(Gravity.CENTER);
+                GradientDrawable g;
+                if ("C".equals(k) || "<".equals(k)) { g = new GradientDrawable(); g.setColor(Color.parseColor("#99000000")); }
+                else g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.parseColor("#F3D27A"), Color.parseColor("#D4AF37"), Color.parseColor("#B8902E")});
+                g.setShape(GradientDrawable.OVAL);
+                g.setStroke(dp(1), Color.parseColor("#FFE9A8"));
+                b.setBackground(g);
+                b.setContentDescription("<".equals(k) ? "Delete last digit" : "C".equals(k) ? "Clear" : k);
+                b.setOnClickListener(v -> key(k));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(72), dp(72));
+                lp.setMargins(dp(9), dp(7), dp(9), dp(7));
+                row.addView(b, lp);
+            }
+            pad.addView(row);
+        }
+        col.addView(pad);
+        FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        addView(col, cl);
+        reset();
+    }
+
+    private int dp(float v) { return (int) (v * dens + 0.5f); }
+
+    /** Show the pad fresh (set-up mode if no PIN yet). */
+    void reset() {
+        entry.setLength(0);
+        firstPin = null;
+        newCode = false;
+        verifyOverride = null;
+        title.setText("Enter your code");
+        status.setText("");
+        render();
+        tickLockout();
+    }
+
+    private void render() {
+        StringBuilder d = new StringBuilder();
+        for (int i = 0; i < entry.length(); i++) d.append('\u25CF');
+        if (entry.length() == 0) d.append(' ');
+        dots.setText(d);
+        dots.setContentDescription(entry.length() + (entry.length() == 1 ? " digit entered" : " digits entered"));
+    }
+
+    private boolean lockedOut() { return System.currentTimeMillis() < p.getLong("lockUntil", 0); }
+
+    private void tickLockout() {
+        if (!lockedOut()) { setPadEnabled(true); return; }
+        setPadEnabled(false);
+        long left = (p.getLong("lockUntil", 0) - System.currentTimeMillis() + 999) / 1000;
+        status.setText("Too many wrong tries. Wait " + left + " seconds.");
+        ui.postDelayed(() -> { if (lockedOut()) tickLockout(); else { status.setText(""); setPadEnabled(true); announceForAccessibility("You can try again now"); } }, 1000);
+    }
+
+    private void setPadEnabled(boolean on) {
+        for (int r = 0; r < pad.getChildCount(); r++) { ViewGroup row = (ViewGroup) pad.getChildAt(r); for (int c = 0; c < row.getChildCount(); c++) { row.getChildAt(c).setEnabled(on); row.getChildAt(c).setAlpha(on ? 1f : 0.4f); } }
+    }
+
+    private void key(String k) {
+        if (lockedOut()) return;
+        if ("<".equals(k)) { if (entry.length() > 0) entry.setLength(entry.length() - 1); render(); return; }
+        if ("C".equals(k)) { entry.setLength(0); render(); return; }
+        if (entry.length() >= 8) return;
+        entry.append(k);
+        render();
+        if (newCode) {
+            if (entry.length() < 4) return;
+            // new code: 4-8 digits, accepted after a short pause
+            final int len = entry.length();
+            ui.removeCallbacksAndMessages("setup");
+            ui.postAtTime(() -> { if (entry.length() == len) setupStep(); }, "setup", android.os.SystemClock.uptimeMillis() + 1200);
+            return;
+        }
+        int want = p.getInt("lockLen", 4);
+        if (entry.length() < want) return;
+        if (check(p, entry.toString())) {
+            p.edit().putInt("lockFails", 0).apply();
+            entry.setLength(0); render(); status.setText("");
+            Runnable o = verifyOverride; verifyOverride = null;
+            if (o != null) o.run(); else done.unlocked();
+        } else wrong();
+    }
+
+    private void setupStep() {
+        String pin = entry.toString();
+        if (firstPin == null) {
+            firstPin = pin;
+            entry.setLength(0); render();
+            title.setText("Enter the new code again to confirm");
+            announceForAccessibility("Enter the new code again to confirm");
+            return;
+        }
+        if (firstPin.equals(pin)) {
+            setPin(p, pin);
+            p.edit().putInt("lockLen", pin.length()).apply();
+            firstPin = null; newCode = false;
+            entry.setLength(0); render();
+            announceForAccessibility("Code changed");
+            Runnable c = cancelHook; cancelHook = null;
+            if (c != null) c.run();
+        } else {
+            firstPin = null;
+            shakeAndClear("The two codes didn't match. Type the new code again.");
+            title.setText("Type your new code (4 to 8 digits)");
+        }
+    }
+
+    private void wrong() {
+        int fails = p.getInt("lockFails", 0) + 1;
+        if (fails >= 5) {
+            p.edit().putInt("lockFails", 0).putLong("lockUntil", System.currentTimeMillis() + LOCKOUT_MS).apply();
+            shakeAndClear("Wrong PIN. Too many tries. Wait 30 seconds.");
+            tickLockout();
+        } else {
+            p.edit().putInt("lockFails", fails).apply();
+            shakeAndClear("Wrong PIN. " + (5 - fails) + (5 - fails == 1 ? " try" : " tries") + " left.");
+        }
+    }
+
+    private void shakeAndClear(String msg) {
+        entry.setLength(0); render();
+        status.setText(msg);
+        announceForAccessibility(msg);
+        ObjectAnimator.ofFloat(dots, "translationX", 0, dp(16), -dp(16), dp(10), -dp(10), dp(4), 0).setDuration(380).start();
+    }
+
+    Runnable cancelHook = null;
+
+    /** Settings > Change code: current code first, then the new code twice. The old code stays until the new one is confirmed. */
+    void changeCode(final Runnable finished) {
+        reset();
+        title.setText("Enter your current code");
+        cancelHook = finished;
+        verifyOverride = () -> { newCode = true; firstPin = null; title.setText("Type your new code (4 to 8 digits)"); announceForAccessibility("Type your new code"); };
+    }
+
+    /** Back pressed while changing the code: nothing changes. */
+    boolean cancelChange() {
+        if (cancelHook == null) return false;
+        Runnable c = cancelHook; cancelHook = null; verifyOverride = null; newCode = false; firstPin = null;
+        c.run();
+        return true;
+    }
+}

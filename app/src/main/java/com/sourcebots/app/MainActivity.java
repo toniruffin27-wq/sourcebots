@@ -1,0 +1,2891 @@
+package com.sourcebots.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Outline;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
+import android.text.InputType;
+import android.text.format.DateUtils;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * SourceBots v0.4: bots she creates herself, each with its own look, instructions, chat history and tasks.
+ * Built on Great Source AI's visual language (white-and-gold day / starry night, Italianno + Cormorant SC, sacred geometry).
+ * Bots can email, post, buy, delete and run Connections; Buy and Delete wait for one confirm.
+ */
+public class MainActivity extends Activity {
+    static final String GOLD = "#D4AF37";
+    static final int REQ_PHOTO = 11, REQ_VOICE = 12, REQ_DEL_FILE = 13, REQ_CLIP_PICS = 14, REQ_DRIVE_UP = 15;
+    static final Pattern SECRET = Pattern.compile("(?i)\\b(password|passcode|passwd|pin|otp|one[- ]time code|security code|cvv|cvc)\\b\\s*(is|:|=)\\s*\\S+");
+    static final Pattern CARD = Pattern.compile("\\b(?:\\d[ -]?){13,19}\\b");
+    static final String NOT_YET = "\u2022 Bots running on a schedule or on their own: not yet (reminders you confirm do fire)\n"
+            + "\u2022 Notifications for Tasks: not yet (only Business reminders notify)\n"
+            + "\u2022 Internet triggers, hosted widgets and team permissions: not yet\n"
+            + "\u2022 Building or compiling APKs on the tablet: not possible here; Kate's bots build on the shared computer and SourceBots downloads and installs (with your tap)\n"
+            + "\u2022 Attaching files or photos to a chat: not yet\n"
+            + "\u2022 Streaming replies word by word: not yet";
+
+    private Theme th;
+    private float dens;
+    private SharedPreferences prefs;
+    private Store store;
+    private Biz biz;
+    private ConnRun conns;
+    private String bizTab = "Today";
+    private Uri pendingDelFile;
+    private Typeface script, serifSC;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService bg = Executors.newSingleThreadExecutor();
+    private TextToSpeech tts;
+
+    private FrameLayout content;
+    private LinearLayout botRow, chipsRow, toolsBar, inputBar, messageList;
+    private ScrollView scroll;
+    private TextView brainPill;
+    private EditText input;
+    private Button send;
+    private String screen = "chat", taskFilter = "All", taskBot = null;
+    private Store.Bot current;
+    private List<Store.Msg> msgs = new ArrayList<>();
+    private String workingBot = null;
+
+    // app lock
+    private AppLock lock;
+    private boolean locked = true;
+    private long stoppedAt = 0;
+    private String pendingReminder = null;
+    private static boolean sSkipLockOnce = false;
+    private final List<AlertDialog> dialogs = new ArrayList<>();
+
+    private Store.Bot editing;
+    private LinearLayout lookBox;
+    private View editPreview;
+
+    private int dp(float v) { return (int) (v * dens + 0.5f); }
+    private static int c(String h) { return Color.parseColor(h); }
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        dens = getResources().getDisplayMetrics().density;
+        prefs = getSharedPreferences("sourcebots", MODE_PRIVATE);
+        th = Theme.get("night".equals(prefs.getString("theme", "light")));
+        getWindow().setBackgroundDrawable(new ColorDrawable(th.baseTop));
+        getWindow().setStatusBarColor(th.statusBar);
+        getWindow().setNavigationBarColor(th.night ? Color.BLACK : c("#FFFDF8"));
+        int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (!th.night) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+        try { script = Typeface.createFromAsset(getAssets(), "fonts/Italianno-Regular.ttf"); } catch (Exception e) { script = Typeface.create("cursive", Typeface.NORMAL); }
+        try { serifSC = Typeface.createFromAsset(getAssets(), "fonts/CormorantSC-SemiBold.ttf"); } catch (Exception e) { serifSC = Typeface.SERIF; }
+        store = new Store(getFilesDir());
+        biz = new Biz(getFilesDir());
+        conns = new ConnRun(getFilesDir(), prefs);
+        ReminderReceiver.scheduleAll(this, biz);
+        current = store.bot(prefs.getString("currentBot", ""));
+        if (current == null && !store.bots.isEmpty()) current = store.bots.get(0);
+        if (current != null) msgs = store.messages(current.id);
+        buildUi();
+        show(b != null ? b.getString("screen", "chat") : "chat");
+        pendingReminder = getIntent().getStringExtra("reminder");
+        if (sSkipLockOnce) { sSkipLockOnce = false; hideLock(); } else showLock();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("screen", screen); }
+
+    @Override protected void onDestroy() { if (tts != null) tts.shutdown(); bg.shutdownNow(); super.onDestroy(); }
+
+    @Override public void onBackPressed() {
+        if (locked) { if (!lock.cancelChange()) moveTaskToBack(true); return; }
+        if (!"chat".equals(screen)) show("chat"); else super.onBackPressed();
+    }
+
+    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (!locked && stoppedAt > 0 && android.os.SystemClock.elapsedRealtime() - stoppedAt >= 30_000L) showLock();
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        if (i.getStringExtra("reminder") != null) { pendingReminder = i.getStringExtra("reminder"); showLock(); }
+    }
+
+    /** Lock covers everything (dialogs closed, screenshots blocked) until the code is right. */
+    private void showLock() {
+        for (AlertDialog d : new ArrayList<>(dialogs)) try { d.dismiss(); } catch (Exception ignored) {}
+        dialogs.clear();
+        android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (im != null) im.hideSoftInputFromWindow(lock.getWindowToken(), 0);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        lock.reset();
+        lock.setVisibility(View.VISIBLE);
+        lock.bringToFront();
+        locked = true;
+        lock.announceForAccessibility("SourceBots is locked. Enter your code.");
+    }
+
+    private void hideLock() {
+        lock.setVisibility(View.GONE);
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        locked = false;
+    }
+
+    private void unlocked() {
+        hideLock();
+        String id = pendingReminder;
+        pendingReminder = null;
+        if (id == null) return;
+        for (JSONObject r : Biz.list(biz.reminders)) if (r.optString("id").equals(id)) {
+            if (!r.optString("channel").isEmpty()) open(Compose.intentFor(biz, r.optString("channel"), r.optString("to"), r.optString("text")), r.optString("channel") + " contact");
+            else { bizTab = "Reminders"; show("business"); }
+        }
+    }
+
+    // ===== Frame: header, divider, bot strip, content, starter chips, input row (Great Source AI layout) =====
+
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(new Backdrop(th, Backdrop.Kind.PLAIN, dens, null));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(th.headerBg);
+        bar.setPadding(dp(8), dp(2), dp(2), dp(2));
+        LinearLayout logo = new LinearLayout(this);
+        logo.setGravity(Gravity.CENTER_VERTICAL);
+        logo.addView(hexagramView());
+        logo.addView(logoView(28));
+        logo.addView(hexagramView());
+        logo.setContentDescription("SourceBots");
+        logo.setFocusable(true);
+        bar.addView(logo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        bar.addView(barButton(R.drawable.ic_bots, "Your bots", v -> show("bots")));
+        bar.addView(barButton(R.drawable.ic_store, "Business: customers, stock, orders, invoices, reminders, money", v -> show("business")));
+        bar.addView(barButton(R.drawable.ic_tasks, "Tasks", v -> { taskBot = null; show("tasks"); }));
+        bar.addView(barButton(th.night ? R.drawable.ic_sun : R.drawable.ic_moon, th.night ? "Switch to day mode" : "Switch to night mode", v -> toggleTheme()));
+        bar.addView(barButton(R.drawable.ic_more, "More", this::showOverflow));
+        bar.addView(barButton(R.drawable.ic_gear, "Settings", v -> showSettings()));
+        root.addView(bar);
+
+        View line = new View(this);
+        line.setBackground(new Sacred.Art(Sacred.Kind.DIVIDER, 1f, Sacred.Place.CENTER, 1f, dens, 1f, th.divider));
+        line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        root.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(9)));
+
+        LinearLayout strip = new LinearLayout(this);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        strip.setBackgroundColor(th.headerBg);
+        strip.setPadding(dp(4), dp(2), dp(4), dp(4));
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        botRow = new LinearLayout(this);
+        botRow.setGravity(Gravity.CENTER_VERTICAL);
+        hs.addView(botRow);
+        strip.addView(hs, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView plus = pill("+", true);
+        plus.setTextSize(17);
+        plus.setContentDescription("Create a bot");
+        plus.setOnClickListener(v -> { haptic(v); editBot(null); });
+        strip.addView(plus, pillParams());
+        brainPill = pill("", false);
+        brainPill.setOnClickListener(v -> showSettings());
+        strip.addView(brainPill, pillParams());
+        root.addView(strip);
+
+        content = new FrameLayout(this);
+        content.setBackground(new Backdrop(th, Backdrop.Kind.CHAT, dens, new AkkadianMotifs()));
+        root.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        toolsBar = new LinearLayout(this);
+        toolsBar.setGravity(Gravity.CENTER_VERTICAL);
+        toolsBar.setBackgroundColor(th.inputBarBg);
+        toolsBar.setPadding(dp(6), dp(4), dp(6), 0);
+        HorizontalScrollView ts = new HorizontalScrollView(this);
+        ts.setHorizontalScrollBarEnabled(false);
+        chipsRow = new LinearLayout(this);
+        ts.addView(chipsRow);
+        toolsBar.addView(ts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        root.addView(toolsBar);
+
+        inputBar = new LinearLayout(this);
+        inputBar.setGravity(Gravity.CENTER_VERTICAL);
+        inputBar.setBackgroundColor(th.inputBarBg);
+        inputBar.setPadding(dp(8), dp(6), dp(8), dp(8));
+        input = new EditText(this);
+        input.setHintTextColor(th.hint);
+        input.setTextColor(th.fieldText);
+        input.setMaxLines(5);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setBackground(rounded(th.fieldBg, th.fieldStroke, 14));
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        input.setTextSize(15);
+        inputBar.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        ImageButton mic = barButton(android.R.drawable.ic_btn_speak_now, "Voice input", v -> startVoice());
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(36), dp(44));
+        mp.leftMargin = dp(2);
+        inputBar.addView(mic, mp);
+        send = goldButton("SEND");
+        send.setContentDescription("Send to bot");
+        send.setOnClickListener(v -> onSend());
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        sp.leftMargin = dp(6);
+        inputBar.addView(send, sp);
+        root.addView(inputBar);
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        lock = new AppLock(this, prefs, dens, serifSC, script, this::unlocked);
+        frame.addView(lock, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(frame);
+    }
+
+    private void show(String s) {
+        screen = s;
+        content.removeAllViews();
+        renderBotRow();
+        brainPill.setText(Brain.label(prefs));
+        brainPill.setContentDescription("Brain: " + Brain.label(prefs) + ". Double-tap for settings.");
+        boolean chat = "chat".equals(s) && current != null;
+        toolsBar.setVisibility(chat ? View.VISIBLE : View.GONE);
+        inputBar.setVisibility(chat ? View.VISIBLE : View.GONE);
+        if ("bots".equals(s)) content.addView(botsView());
+        else if ("tasks".equals(s)) content.addView(tasksView());
+        else if ("business".equals(s)) content.addView(businessView());
+        else if (current == null) content.addView(emptyState());
+        else content.addView(chatView());
+    }
+
+    private void renderBotRow() {
+        botRow.removeAllViews();
+        for (final Store.Bot b : store.bots) {
+            boolean on = current != null && b.id.equals(current.id) && "chat".equals(screen);
+            LinearLayout p = new LinearLayout(this);
+            p.setGravity(Gravity.CENTER_VERTICAL);
+            p.setPadding(dp(4), 0, dp(10), 0);
+            p.setBackground(on ? goldFill() : rounded(th.night ? c("#99000000") : c("#FFFFFDF8"), th.fieldStroke, 15));
+            View av = new View(this);
+            av.setBackground(Avatar.of(b, store, dens, serifSC));
+            p.addView(av, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            TextView t = new TextView(this);
+            t.setText(b.name.length() > 20 ? b.name.substring(0, 19) + "\u2026" : b.name);
+            t.setTextSize(13);
+            t.setSingleLine(true);
+            t.setPadding(dp(6), 0, 0, 0);
+            t.setTextColor(on ? Color.BLACK : (th.night ? c("#F3E2B3") : th.fieldText));
+            p.addView(t);
+            p.setContentDescription(b.name + (on ? ", open now" : ". Double-tap to chat with this bot."));
+            p.setOnClickListener(v -> { haptic(v); openBot(b); });
+            botRow.addView(p, pillParams());
+        }
+    }
+
+    private void openBot(Store.Bot b) {
+        current = b;
+        msgs = store.messages(b.id);
+        prefs.edit().putString("currentBot", b.id).apply();
+        input.setText("");
+        show("chat");
+    }
+
+    // ===== Empty state (zero bots on first open) =====
+
+    private View emptyState() {
+        LinearLayout ev = new LinearLayout(this);
+        ev.setOrientation(LinearLayout.VERTICAL);
+        ev.setGravity(Gravity.CENTER);
+        ev.setPadding(dp(24), dp(24), dp(24), dp(24));
+        View seed = new View(this);
+        seed.setBackground(new Sacred.Art(Sacred.Kind.SEED_OF_LIFE, th.night ? 0.20f : 0.28f, Sacred.Place.CENTER, 1f, dens, 1.2f, th.lineRgb));
+        seed.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ev.addView(seed, new LinearLayout.LayoutParams(dp(150), dp(150)));
+        TextView t = goldText("Your bots live here", script, 40);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(8), dp(8), dp(8), 0);
+        ev.addView(t);
+        TextView line = new TextView(this);
+        line.setText("You have no bots yet. Create one, give it a name, a job and a look, and it will plan, draft and check things for you.");
+        line.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+        line.setTextSize(16);
+        line.setGravity(Gravity.CENTER);
+        line.setPadding(dp(8), dp(8), dp(8), dp(18));
+        ev.addView(line, new LinearLayout.LayoutParams(Math.min(dp(460), getResources().getDisplayMetrics().widthPixels - dp(48)), ViewGroup.LayoutParams.WRAP_CONTENT));
+        Button create = goldButton("\u2726  Create a bot");
+        create.setTextSize(18);
+        create.setContentDescription("Create a bot");
+        create.setOnClickListener(v -> { haptic(v); editBot(null); });
+        ev.addView(create, new LinearLayout.LayoutParams(dp(240), dp(56)));
+        TextView hint = metaText("Starter ideas inside: general tasks, run a business, check on accounts.");
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(12), 0, 0);
+        hint.setTextSize(13);
+        ev.addView(hint);
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.addView(ev);
+        return sv;
+    }
+
+    // ===== Chat with the current bot =====
+
+    private View chatView() {
+        scroll = new ScrollView(this);
+        messageList = new LinearLayout(this);
+        messageList.setOrientation(LinearLayout.VERTICAL);
+        messageList.setPadding(dp(10), dp(10), dp(10), dp(16));
+        scroll.addView(messageList);
+        messageList.addView(profileBanner(current));
+        if (!current.greeting.isEmpty()) messageList.addView(assistantRow(current.greeting, false));
+        for (Store.Msg m : msgs) messageList.addView("user".equals(m.role) ? userRow(m.text) : assistantRow(m.text, true));
+        if (current.id.equals(workingBot)) messageList.addView(statusRow(current.name + " is thinking\u2026"));
+        input.setHint("Ask " + current.name + "\u2026");
+        input.setContentDescription("Message to " + current.name);
+        chipsRow.removeAllViews();
+        for (final String s : current.starters) {
+            if (s.trim().isEmpty()) continue;
+            TextView chip = pill(s, false);
+            chip.setContentDescription("Starter: " + s + ". Double-tap to put it in the message box.");
+            chip.setOnClickListener(v -> { input.setText(s); input.setSelection(s.length()); input.requestFocus(); });
+            chipsRow.addView(chip, pillParams());
+        }
+        toolsBar.setVisibility(chipsRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+        setBusyUi();
+        scrollDown();
+        return scroll;
+    }
+
+    /** Bot profile header at the top of its chat, drawn in the bot's own card style. */
+    private View profileBanner(final Store.Bot b) {
+        LinearLayout card = new LinearLayout(this);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        int text = styleCard(card, b.card);
+        View av = new View(this);
+        av.setBackground(Avatar.of(b, store, dens, serifSC));
+        av.setContentDescription(Avatar.describe(b));
+        card.addView(av, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), 0, dp(6), 0);
+        TextView n = new TextView(this);
+        n.setText(b.name);
+        n.setTypeface(serifSC);
+        n.setTextSize(22);
+        n.setTextColor(text);
+        col.addView(n);
+        if (!b.tagline.isEmpty()) {
+            TextView tg = new TextView(this);
+            tg.setText(b.tagline);
+            tg.setTextSize(13);
+            tg.setTextColor(text);
+            tg.setAlpha(0.85f);
+            col.addView(tg);
+        }
+        TextView st = new TextView(this);
+        boolean working = b.id.equals(workingBot);
+        int open = store.openTasks(b.id);
+        st.setText((working ? "\u25CF Working" : "\u25CF Ready") + "  \u00B7  " + open + (open == 1 ? " open task" : " open tasks") + "  \u00B7  " + Brain.label(prefs));
+        st.setTextSize(12);
+        st.setTextColor(text);
+        st.setAlpha(0.8f);
+        col.addView(st);
+        card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.VERTICAL);
+        TextView edit = pill("Edit", true);
+        edit.setContentDescription("Edit " + b.name + ": name, look and instructions");
+        edit.setOnClickListener(v -> editBot(b));
+        btns.addView(edit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30)));
+        TextView tasks = pill("Tasks", false);
+        tasks.setContentDescription("Tasks for " + b.name);
+        tasks.setOnClickListener(v -> { taskBot = b.id; taskFilter = "All"; show("tasks"); });
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30));
+        tp.topMargin = dp(6);
+        btns.addView(tasks, tp);
+        card.addView(btns);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(4);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private View userRow(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(th.userText);
+        tv.setTextSize(15);
+        tv.setBackground(bubbleBg(false));
+        tv.setPadding(dp(13), dp(9), dp(13), dp(9));
+        tv.setLayoutParams(rowParams(true));
+        tv.setContentDescription("You said: " + text);
+        return tv;
+    }
+
+    private View assistantRow(final String text, boolean withMeta) {
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        TextView tv = new TextView(this);
+        String shown = text.replaceAll("(?im)^\\s*(?:[-*\\u2022]\\s*)?\\**ACTION\\**\\s*:.*$\\n?", "").trim();
+        tv.setText(shown.isEmpty() ? "Here is what I propose:" : shown);
+        tv.setTextColor(th.asstText);
+        tv.setTextSize(15);
+        tv.setTextIsSelectable(true);
+        tv.setBackground(bubbleBg(true));
+        tv.setPadding(dp(13), dp(9), dp(13), dp(9));
+        tv.setContentDescription(current.name + " said: " + text);
+        outer.addView(tv);
+        if (withMeta) {
+            for (final String task : taskLines(text)) {
+                final TextView chip = pill(hasTask(task) ? "\u2713 In Tasks: " + clip(task, 40) : "+ Task: " + clip(task, 40), false);
+                chip.setContentDescription(hasTask(task) ? "Already in Tasks: " + task : "Add to Tasks: " + task);
+                chip.setOnClickListener(v -> {
+                    if (hasTask(task)) return;
+                    haptic(v);
+                    Store.Task t = new Store.Task();
+                    t.botId = current.id; t.title = task;
+                    store.tasks.add(t); store.saveTasks();
+                    chip.setText("\u2713 In Tasks: " + clip(task, 40));
+                    chip.setContentDescription("Added to Tasks: " + task);
+                    chip.announceForAccessibility("Added to Tasks");
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+                lp.topMargin = dp(4);
+                outer.addView(chip, lp);
+            }
+            for (String a : Actions.lines(text)) outer.addView(actionCard(a));
+            LinearLayout meta = new LinearLayout(this);
+            meta.setGravity(Gravity.CENTER_VERTICAL);
+            meta.setPadding(dp(4), dp(3), 0, 0);
+            TextView badge = metaText(current.name);
+            badge.setBackground(rounded(th.night ? c("#66000000") : c("#CCFFFDF8"), th.fieldStroke, 8));
+            badge.setPadding(dp(6), dp(1), dp(6), dp(1));
+            meta.addView(badge);
+            meta.addView(metaLink("Copy", "Copy this reply", v -> { haptic(v); copy(text); }));
+            meta.addView(metaLink("Share", "Share this reply. You choose where it goes.", v -> share(text)));
+            meta.addView(metaLink("Speak", "Read this reply aloud", v -> speak(text)));
+            outer.addView(meta);
+        }
+        outer.setLayoutParams(rowParams(false));
+        return outer;
+    }
+
+    private View statusRow(String s) {
+        TextView tv = new TextView(this);
+        tv.setText(s);
+        tv.setTextColor(th.asstText);
+        tv.setTextSize(14);
+        tv.setBackground(bubbleBg(true));
+        tv.setPadding(dp(13), dp(9), dp(13), dp(9));
+        tv.setLayoutParams(rowParams(false));
+        return tv;
+    }
+
+    private View systemRow(String text, final Runnable retry) {
+        final LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setBackground(rounded(th.sysBg, th.sysStroke, 14));
+        b.setPadding(dp(13), dp(9), dp(13), dp(9));
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(th.sysText);
+        tv.setTextSize(14);
+        b.addView(tv);
+        if (retry != null) {
+            TextView r = pill("\u21BB Retry", true);
+            r.setContentDescription("Retry");
+            r.setOnClickListener(v -> { haptic(v); messageList.removeView(b); retry.run(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+            lp.topMargin = dp(6);
+            b.addView(r, lp);
+        }
+        b.setLayoutParams(rowParams(false));
+        return b;
+    }
+
+    private void addSystem(String text, Runnable retry) {
+        if (messageList == null || !"chat".equals(screen)) { toast(text); return; }
+        View v = systemRow(text, retry);
+        messageList.addView(v);
+        v.announceForAccessibility(text);
+        scrollDown();
+    }
+
+    private void onSend() {
+        if (current == null) return;
+        if (workingBot != null) { toast("A bot is still working"); return; }
+        String text = input.getText().toString().trim();
+        if (text.isEmpty()) return;
+        if (SECRET.matcher(text).find() || CARD.matcher(text).find()) {
+            addSystem("That looks like a password, PIN, code or card number, so it was not sent or saved. Bots never need those. Remove it and try again.", null);
+            return;
+        }
+        input.setText("");
+        msgs.add(new Store.Msg("user", text));
+        store.saveMessages(current.id, msgs);
+        messageList.addView(userRow(text));
+        ask(current, msgs);
+    }
+
+    private void ask(final Store.Bot bot, final List<Store.Msg> list) {
+        workingBot = bot.id;
+        if ("chat".equals(screen) && bot == current) { messageList.addView(statusRow(bot.name + " is thinking\u2026")); scrollDown(); }
+        setBusyUi();
+        final List<Store.Msg> snapshot = new ArrayList<>(list);
+        final String records = biz.snapshot();
+        final String connections = conns.forBrain();
+        bg.execute(() -> {
+            String reply = null, err = null;
+            try { reply = Brain.ask(prefs, bot, snapshot, records, connections); } catch (Exception e) { err = e.getMessage() == null ? e.toString() : e.getMessage(); }
+            final String r = reply, er = err;
+            ui.post(() -> {
+                workingBot = null;
+                if (r != null) { list.add(new Store.Msg("assistant", r)); store.saveMessages(bot.id, list); }
+                if ("chat".equals(screen) && bot == current) {
+                    show("chat");
+                    if (er != null) addSystem(er, () -> ask(bot, list));
+                    else if (messageList != null) messageList.announceForAccessibility(bot.name + " answered");
+                } else {
+                    setBusyUi();
+                    toast(er != null ? bot.name + ": " + er : bot.name + " answered");
+                }
+            });
+        });
+    }
+
+    private void setBusyUi() {
+        boolean busy = workingBot != null;
+        send.setEnabled(!busy);
+        send.setAlpha(busy ? 0.5f : 1f);
+    }
+
+    static List<String> taskLines(String text) {
+        List<String> out = new ArrayList<>();
+        Matcher m = Pattern.compile("(?im)^\\s*(?:[-*\\u2022]\\s*)?\\**TASK\\**\\s*:\\s*(.+?)\\s*$").matcher(text);
+        while (m.find() && out.size() < 8) { String t = m.group(1).replaceAll("\\*+$", "").trim(); if (!t.isEmpty()) out.add(t); }
+        return out;
+    }
+
+    private boolean hasTask(String title) {
+        for (Store.Task t : store.tasks) if (current != null && current.id.equals(t.botId) && t.title.equals(title)) return true;
+        return false;
+    }
+
+    // ===== Bots gallery =====
+
+    private View botsView() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), dp(4), dp(12), dp(20));
+        sv.addView(col);
+        section(col, "Your bots" + (store.bots.isEmpty() ? "" : "  (" + store.bots.size() + ")"));
+        TextView sub = metaText(store.bots.isEmpty() ? "No bots yet." : "Tap a bot to chat. Tap Edit on its card to change its name, picture, colour or card style.");
+        sub.setTextSize(13);
+        sub.setPadding(0, dp(4), 0, dp(8));
+        col.addView(sub);
+        int cols = getResources().getConfiguration().screenWidthDp >= 600 ? 3 : 2;
+        List<View> cards = new ArrayList<>();
+        for (Store.Bot b : store.bots) cards.add(botCard(b));
+        cards.add(createCard());
+        LinearLayout row = null;
+        for (int i = 0; i < cards.size(); i++) {
+            if (i % cols == 0) { row = new LinearLayout(this); col.addView(row); }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            row.addView(cards.get(i), lp);
+        }
+        if (row != null) for (int k = row.getChildCount(); k < cols; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        section(col, "Not yet");
+        TextView ny = new TextView(this);
+        ny.setText(NOT_YET);
+        ny.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+        ny.setTextSize(14);
+        ny.setLineSpacing(dp(2), 1f);
+        ny.setPadding(0, dp(6), 0, 0);
+        col.addView(ny);
+        return sv;
+    }
+
+    private View botCard(final Store.Bot b) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(10), dp(14), dp(10), dp(10));
+        int text = styleCard(card, b.card);
+        View av = new View(this);
+        av.setBackground(Avatar.of(b, store, dens, serifSC));
+        av.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(av, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        TextView n = new TextView(this);
+        n.setText(b.name);
+        n.setTypeface(serifSC);
+        n.setTextSize(20);
+        n.setSingleLine(true);
+        n.setGravity(Gravity.CENTER);
+        n.setTextColor(text);
+        n.setPadding(0, dp(6), 0, 0);
+        card.addView(n);
+        TextView tg = new TextView(this);
+        tg.setText(b.tagline.isEmpty() ? " " : b.tagline);
+        tg.setTextSize(13);
+        tg.setMaxLines(2);
+        tg.setMinLines(2);
+        tg.setGravity(Gravity.CENTER);
+        tg.setTextColor(text);
+        tg.setAlpha(0.85f);
+        card.addView(tg);
+        int open = store.openTasks(b.id);
+        int count = store.messages(b.id).size();
+        boolean working = b.id.equals(workingBot);
+        TextView st = new TextView(this);
+        st.setText((working ? "\u25CF Working" : "\u25CF Ready") + "  \u00B7  " + open + " open  \u00B7  " + count + " msgs");
+        st.setTextSize(11);
+        st.setGravity(Gravity.CENTER);
+        st.setTextColor(text);
+        st.setAlpha(0.8f);
+        st.setPadding(0, dp(6), 0, dp(6));
+        card.addView(st);
+        TextView edit = pill("Edit", false);
+        edit.setContentDescription("Edit " + b.name);
+        edit.setOnClickListener(v -> editBot(b));
+        card.addView(edit, new LinearLayout.LayoutParams(dp(90), dp(30)));
+        card.setContentDescription(b.name + ". " + b.tagline + ". " + (working ? "Working. " : "Ready. ") + open + " open tasks. Double-tap to chat.");
+        card.setOnClickListener(v -> { haptic(v); openBot(b); });
+        return card;
+    }
+
+    private View createCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setPadding(dp(10), dp(14), dp(10), dp(14));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(th.night ? c("#66000000") : c("#99FFFDF8"));
+        g.setCornerRadius(dp(16));
+        g.setStroke(dp(1.5f), c(GOLD), dp(6), dp(4));
+        card.setBackground(g);
+        TextView plus = goldText("+", serifSC, 44);
+        plus.setGravity(Gravity.CENTER);
+        card.addView(plus);
+        TextView t = new TextView(this);
+        t.setText("Create a bot");
+        t.setTypeface(serifSC);
+        t.setTextSize(19);
+        t.setTextColor(th.dialogAccent);
+        t.setGravity(Gravity.CENTER);
+        card.addView(t);
+        card.setContentDescription("Create a bot");
+        card.setOnClickListener(v -> { haptic(v); editBot(null); });
+        card.setMinimumHeight(dp(200));
+        return card;
+    }
+
+    /** Card styles a bot can wear. Returns the text colour that reads on it. */
+    private int styleCard(final View card, String style) {
+        final float r = dp(16);
+        if ("night".equals(style)) {
+            card.setBackground(new Backdrop(Theme.get(true), Backdrop.Kind.PLAIN, dens, null));
+            card.setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); }
+            });
+            card.setClipToOutline(true);
+            GradientDrawable rim = new GradientDrawable();
+            rim.setColor(Color.TRANSPARENT);
+            rim.setCornerRadius(r);
+            rim.setStroke(dp(1.5f), c(GOLD));
+            card.setForeground(rim);
+            return c("#FAEBC8");
+        }
+        if ("parchment".equals(style)) {
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{c("#FBF0D4"), c("#F3E2B3")});
+            g.setCornerRadius(r);
+            g.setStroke(dp(1.5f), c("#B8902E"));
+            card.setBackground(g);
+            return c("#3B2707");
+        }
+        if ("outline".equals(style)) {
+            card.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFDF8"), c(GOLD), 16));
+            return th.night ? c("#F3E2B3") : th.fieldText;
+        }
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{c("#E6C46A"), c("#CFA845")});
+        g.setCornerRadius(r);
+        g.setStroke(dp(1), c("#A8842A"));
+        card.setBackground(g);
+        return c("#2A1A04");
+    }
+
+    // ===== Tasks (all bots, filter by status) =====
+
+    private View tasksView() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), dp(4), dp(12), dp(20));
+        sv.addView(col);
+        final Store.Bot only = taskBot == null ? null : store.bot(taskBot);
+        section(col, only == null ? "Tasks" : "Tasks \u00B7 " + only.name);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout filters = new LinearLayout(this);
+        filters.setPadding(0, dp(8), 0, dp(4));
+        hs.addView(filters);
+        List<String> names = new ArrayList<>();
+        names.add("All");
+        Collections.addAll(names, Store.STATUSES);
+        for (final String f : names) {
+            int n = 0;
+            for (Store.Task t : store.tasks) if ((only == null || only.id.equals(t.botId)) && ("All".equals(f) || f.equals(t.status))) n++;
+            TextView p = pill(f + "  " + n, f.equals(taskFilter));
+            p.setContentDescription(f + ", " + n + " tasks" + (f.equals(taskFilter) ? ", selected" : ". Double-tap to show these."));
+            p.setOnClickListener(v -> { taskFilter = f; show("tasks"); });
+            filters.addView(p, pillParams());
+        }
+        if (only != null) {
+            TextView x = pill("All bots \u2715", false);
+            x.setContentDescription("Show tasks from all bots");
+            x.setOnClickListener(v -> { taskBot = null; show("tasks"); });
+            filters.addView(x, pillParams());
+        }
+        col.addView(hs);
+        Button add = goldButton("+ Add a task");
+        add.setAllCaps(false);
+        add.setContentDescription("Add a task");
+        add.setOnClickListener(v -> addTaskDialog(only));
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+        ap.topMargin = dp(6); ap.bottomMargin = dp(6);
+        col.addView(add, ap);
+        if (store.bots.isEmpty()) { add.setEnabled(false); add.setAlpha(0.5f); }
+        List<Store.Task> list = new ArrayList<>();
+        for (Store.Task t : store.tasks) if ((only == null || only.id.equals(t.botId)) && ("All".equals(taskFilter) || taskFilter.equals(t.status))) list.add(t);
+        Collections.sort(list, (a, b) -> Long.compare(b.updated, a.updated));
+        if (list.isEmpty()) {
+            TextView e = new TextView(this);
+            e.setText(store.bots.isEmpty() ? "No tasks yet. Create a bot first." : "No tasks here yet. Bots suggest tasks in their replies; tap \u201C+ Task\u201D under a reply to keep one, or add your own above.");
+            e.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+            e.setTextSize(15);
+            e.setPadding(dp(4), dp(16), dp(4), 0);
+            col.addView(e);
+        }
+        for (Store.Task t : list) col.addView(taskRow(t));
+        return sv;
+    }
+
+    private View taskRow(final Store.Task t) {
+        final Store.Bot b = store.bot(t.botId);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(10), dp(10), dp(10));
+        row.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFDF8"), th.fieldStroke, 14));
+        View av = new View(this);
+        if (b != null) av.setBackground(Avatar.of(b, store, dens, serifSC));
+        av.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(av, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        mid.setPadding(dp(10), 0, dp(8), 0);
+        TextView title = new TextView(this);
+        title.setText(t.title);
+        title.setTextSize(15);
+        title.setTextColor(th.night ? Color.WHITE : th.fieldText);
+        if ("Done".equals(t.status)) title.setAlpha(0.6f);
+        mid.addView(title);
+        mid.addView(metaText((b == null ? "Removed bot" : b.name) + "  \u00B7  " + DateUtils.getRelativeTimeSpanString(t.updated, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)));
+        row.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView st = statusPill(t.status);
+        st.setContentDescription("Status: " + t.status + ". Double-tap to change.");
+        st.setOnClickListener(v -> pickStatus(t));
+        row.addView(st, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
+        row.setContentDescription(t.title + ". " + (b == null ? "" : b.name + ". ") + "Status " + t.status + ". Double-tap for options.");
+        row.setOnClickListener(v -> taskMenu(t, v));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    private TextView statusPill(String s) {
+        if ("In progress".equals(s)) return pill("\u25D0 In progress", true);
+        TextView p = pill("Needs you".equals(s) ? "\u25CF Needs you" : "Done".equals(s) ? "\u2713 Done" : "\u25CB To do", false);
+        if ("Needs you".equals(s)) { p.setTextColor(th.sysText); p.setBackground(rounded(th.sysBg, th.sysStroke, 15)); }
+        if ("Done".equals(s)) p.setAlpha(0.75f);
+        return p;
+    }
+
+    private void pickStatus(final Store.Task t) {
+        int sel = 0;
+        for (int i = 0; i < Store.STATUSES.length; i++) if (Store.STATUSES[i].equals(t.status)) sel = i;
+        final AlertDialog[] d = new AlertDialog[1];
+        d[0] = showThemed(themedDialog("Status").setSingleChoiceItems(Store.STATUSES, sel, (x, which) -> {
+            t.status = Store.STATUSES[which]; t.updated = System.currentTimeMillis(); store.saveTasks(); d[0].dismiss(); show("tasks");
+        }).setNegativeButton("Cancel", null));
+    }
+
+    private void taskMenu(final Store.Task t, View anchor) {
+        PopupMenu pm = new PopupMenu(this, anchor);
+        pm.getMenu().add(0, 1, 0, "Change status");
+        if (store.bot(t.botId) != null) pm.getMenu().add(0, 2, 0, "Open this bot's chat");
+        pm.getMenu().add(0, 3, 0, "Remove this task");
+        pm.setOnMenuItemClickListener(it -> {
+            if (it.getItemId() == 1) pickStatus(t);
+            else if (it.getItemId() == 2) openBot(store.bot(t.botId));
+            else showThemed(themedDialog("Remove task?").setView(dialogText("\u201C" + t.title + "\u201D will be removed from Tasks. This only affects this app."))
+                        .setPositiveButton("Remove", (x, y) -> { store.tasks.remove(t); store.saveTasks(); show("tasks"); })
+                        .setNegativeButton("Keep", null));
+            return true;
+        });
+        pm.show();
+    }
+
+    private void addTaskDialog(Store.Bot only) {
+        if (store.bots.isEmpty()) return;
+        LinearLayout box = dialogBox();
+        final EditText title = field(box, "Task", "", false);
+        label(box, "Which bot");
+        final RadioGroup rg = new RadioGroup(this);
+        Store.Bot pre = only != null ? only : current;
+        for (int i = 0; i < store.bots.size(); i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(1000 + i);
+            rb.setText(store.bots.get(i).name);
+            rb.setTextColor(th.dialogText);
+            rb.setButtonTintList(ColorStateList.valueOf(c(GOLD)));
+            rg.addView(rb);
+            if (pre != null && pre.id.equals(store.bots.get(i).id)) rg.check(1000 + i);
+        }
+        if (rg.getCheckedRadioButtonId() == -1) rg.check(1000);
+        box.addView(rg);
+        showThemed(themedDialog("Add a task").setView(wrap(box)).setPositiveButton("Add", (x, y) -> {
+            String s = title.getText().toString().trim();
+            if (s.isEmpty()) { toast("Type the task first"); return; }
+            Store.Task t = new Store.Task();
+            t.title = s;
+            t.botId = store.bots.get(rg.getCheckedRadioButtonId() - 1000).id;
+            store.tasks.add(t); store.saveTasks(); show("tasks");
+        }).setNegativeButton("Cancel", null));
+    }
+
+    // ===== Create / edit a bot: starter ideas, picture, colour, card style, name, instructions =====
+
+    private void editBot(final Store.Bot existing) {
+        final boolean create = existing == null;
+        editing = create ? new Store.Bot() : existing.copy();
+        if (create) { editing.glyph = "initial"; editing.color = "gold"; editing.card = "gilded"; }
+        LinearLayout box = dialogBox();
+        final EditText[] f = new EditText[5];
+        if (create) {
+            section(box, "Start from (optional)");
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.VERTICAL);
+            for (int i = 0; i < Templates.NAMES.length; i++) {
+                final int k = i;
+                TextView chip = pill(Templates.NAMES[i], false);
+                chip.setContentDescription("Starter idea: " + Templates.NAMES[i] + ". Double-tap to fill in the form.");
+                chip.setOnClickListener(v -> {
+                    Templates.apply(k, editing);
+                    f[0].setText(editing.name); f[1].setText(editing.tagline); f[2].setText(editing.instructions);
+                    f[3].setText(editing.greeting); f[4].setText(join(editing.starters));
+                    refreshLook();
+                    v.announceForAccessibility(Templates.NAMES[k] + " filled in. You can change anything.");
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+                lp.topMargin = dp(6);
+                chips.addView(chip, lp);
+            }
+            box.addView(chips);
+        }
+        section(box, "Look");
+        lookBox = new LinearLayout(this);
+        lookBox.setOrientation(LinearLayout.VERTICAL);
+        box.addView(lookBox);
+        section(box, "About");
+        f[0] = field(box, "Name", editing.name, false);
+        f[1] = field(box, "Tagline (one line on its card)", editing.tagline, false);
+        f[2] = field(box, "Instructions (what this bot does)", editing.instructions, false);
+        f[3] = field(box, "Greeting (its first message)", editing.greeting, false);
+        f[4] = field(box, "Starter prompts (one per line)", join(editing.starters), false);
+        for (int i = 2; i < 5; i++) { f[i].setSingleLine(false); f[i].setMinLines(2); f[i].setMaxLines(8); }
+        f[0].addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable s) { if (editing == null) return; editing.name = s.toString(); if ("initial".equals(editing.glyph) && editing.photo == null) refreshLook(); }
+        });
+        box.addView(dialogTextSmall("Bots can email, post, buy and delete for you through Connections, but Buy and Delete wait until you confirm. They never ask for passwords."));
+        refreshLook();
+        AlertDialog.Builder bld = themedDialog(create ? "Create a bot" : "Edit " + existing.name).setView(wrap(box))
+                .setPositiveButton(create ? "Create" : "Save", null).setNegativeButton("Cancel", null);
+        if (!create) bld.setNeutralButton("Remove bot", null);
+        final AlertDialog d = showThemed(bld);
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = f[0].getText().toString().trim();
+            if (name.isEmpty()) { f[0].setError("Give your bot a name"); f[0].requestFocus(); return; }
+            if (name.length() > 30) { f[0].setError("30 letters at most"); f[0].requestFocus(); return; }
+            editing.name = name;
+            editing.tagline = f[1].getText().toString().trim();
+            editing.instructions = f[2].getText().toString().trim();
+            editing.greeting = f[3].getText().toString().trim();
+            editing.starters.clear();
+            for (String s : f[4].getText().toString().split("\n")) if (!s.trim().isEmpty()) editing.starters.add(s.trim());
+            Store.Bot done = editing;
+            editing = null;
+            d.dismiss();
+            if (create) { store.bots.add(done); store.saveBots(); openBot(done); toast(name + " is ready"); }
+            else {
+                int i = store.bots.indexOf(existing);
+                if (i >= 0) store.bots.set(i, done);
+                if (current == existing) current = done;
+                store.saveBots(); show(screen); toast("Saved");
+            }
+        });
+        if (!create) d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> confirmRemoveBot(existing, d));
+    }
+
+    private void confirmRemoveBot(final Store.Bot b, final AlertDialog editor) {
+        showThemed(themedDialog("Remove " + b.name + "?").setView(dialogText("This removes the bot, its chat and its tasks from this app. Nothing outside the app is touched. This can't be undone."))
+                .setPositiveButton("Remove", (x, y) -> {
+                    store.bots.remove(b);
+                    List<Store.Task> keep = new ArrayList<>();
+                    for (Store.Task t : store.tasks) if (!b.id.equals(t.botId)) keep.add(t);
+                    store.tasks.clear(); store.tasks.addAll(keep); store.saveTasks();
+                    store.saveMessages(b.id, new ArrayList<Store.Msg>());
+                    store.saveBots();
+                    editing = null;
+                    editor.dismiss();
+                    current = store.bots.isEmpty() ? null : store.bots.get(0);
+                    msgs = current == null ? new ArrayList<Store.Msg>() : store.messages(current.id);
+                    show("chat");
+                }).setNegativeButton("Keep", null));
+    }
+
+    private void refreshLook() {
+        if (lookBox == null || editing == null) return;
+        lookBox.removeAllViews();
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(0, dp(8), 0, dp(4));
+        editPreview = new View(this);
+        editPreview.setBackground(Avatar.of(editing, store, dens, serifSC));
+        editPreview.setContentDescription("Preview. " + Avatar.describe(editing));
+        top.addView(editPreview, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        LinearLayout pb = new LinearLayout(this);
+        pb.setOrientation(LinearLayout.VERTICAL);
+        pb.setPadding(dp(12), 0, 0, 0);
+        Button photo = goldButton(editing.photo == null ? "Use a photo" : "Change photo");
+        photo.setAllCaps(false);
+        photo.setContentDescription("Pick a photo from your gallery for this bot's picture");
+        photo.setOnClickListener(v -> pickPhoto());
+        pb.addView(photo, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        if (editing.photo != null) pb.addView(metaLink("Use a symbol instead", "Stop using the photo and use a symbol", v -> { editing.photo = null; refreshLook(); }));
+        top.addView(pb);
+        lookBox.addView(top);
+        label(lookBox, "Symbol");
+        lookBox.addView(choiceRow(Avatar.GLYPHS, Avatar.GLYPH_NAMES, editing.glyph, true));
+        label(lookBox, "Colour");
+        lookBox.addView(choiceRow(Avatar.COLORS, Avatar.COLOR_NAMES, editing.color, false));
+        label(lookBox, "Card style");
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        LinearLayout styles = new LinearLayout(this);
+        String[] ids = {"gilded", "parchment", "night", "outline"}, names = {"Gilded", "Parchment", "Night sky", "Outline"};
+        for (int i = 0; i < ids.length; i++) {
+            final String id = ids[i];
+            LinearLayout sw = new LinearLayout(this);
+            sw.setGravity(Gravity.CENTER);
+            sw.setPadding(dp(12), dp(6), dp(12), dp(6));
+            int tc = styleCard(sw, id);
+            TextView t = new TextView(this);
+            t.setText((id.equals(editing.card) ? "\u2713 " : "") + names[i]);
+            t.setTextColor(tc);
+            t.setTextSize(13);
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            sw.addView(t);
+            sw.setContentDescription("Card style: " + names[i] + (id.equals(editing.card) ? ", selected" : ""));
+            sw.setOnClickListener(v -> { editing.card = id; refreshLook(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+            lp.rightMargin = dp(6);
+            styles.addView(sw, lp);
+        }
+        hs.addView(styles);
+        lookBox.addView(hs);
+    }
+
+    private View choiceRow(final String[] ids, String[] names, String selected, final boolean glyph) {
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, dp(4), 0, dp(4));
+        for (int i = 0; i < ids.length; i++) {
+            final String id = ids[i];
+            boolean on = id.equals(selected) && (!glyph || editing.photo == null);
+            FrameLayout cell = new FrameLayout(this);
+            cell.setPadding(dp(3), dp(3), dp(3), dp(3));
+            if (on) cell.setBackground(rounded(c("#33D4AF37"), c(GOLD), 26));
+            View a = new View(this);
+            a.setBackground(new Avatar(glyph ? id : editing.glyph, glyph ? editing.color : id, editing.name, null, dens, serifSC));
+            cell.addView(a, new FrameLayout.LayoutParams(dp(40), dp(40)));
+            cell.setContentDescription((glyph ? "Symbol: " : "Colour: ") + names[i] + (on ? ", selected" : ""));
+            cell.setOnClickListener(v -> { if (glyph) { editing.glyph = id; editing.photo = null; } else editing.color = id; refreshLook(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48));
+            lp.rightMargin = dp(4);
+            row.addView(cell, lp);
+        }
+        hs.addView(row);
+        return hs;
+    }
+
+    private void pickPhoto() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        try { startActivityForResult(i, REQ_PHOTO); } catch (Exception e) { toast("No photo picker found on this device"); }
+    }
+
+    private void savePhoto(Uri uri) {
+        if (editing == null) return;
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            try (InputStream in = getContentResolver().openInputStream(uri)) { BitmapFactory.decodeStream(in, null, o); }
+            int s = 1;
+            while (Math.min(o.outWidth, o.outHeight) / (s * 2) >= 384) s *= 2;
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = s;
+            Bitmap bm;
+            try (InputStream in = getContentResolver().openInputStream(uri)) { bm = BitmapFactory.decodeStream(in, null, o2); }
+            if (bm == null) throw new Exception("not an image");
+            int side = Math.min(bm.getWidth(), bm.getHeight());
+            Bitmap sq = Bitmap.createBitmap(bm, (bm.getWidth() - side) / 2, (bm.getHeight() - side) / 2, side, side);
+            Bitmap out = Bitmap.createScaledBitmap(sq, Math.min(384, side), Math.min(384, side), true);
+            String name = editing.id + "-" + System.currentTimeMillis() + ".png";
+            try (FileOutputStream fo = new FileOutputStream(store.avatarFile(name))) { out.compress(Bitmap.CompressFormat.PNG, 100, fo); }
+            editing.photo = name;
+            refreshLook();
+        } catch (Exception e) { toast("Couldn't use that photo"); }
+    }
+
+    // ===== Business toolkit: action cards (card, then confirm, then do) =====
+
+    interface Form { void done(String[] v) throws Exception; }
+
+    private View actionCard(final String line) {
+        final String[] f = Actions.fields(line, 7);
+        final String title = Actions.title(f[0]);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setBackground(rounded(th.night ? c("#CC0A0F24") : c("#F2FFFDF8"), c(GOLD), 14));
+        TextView h = new TextView(this);
+        h.setText(title == null ? "Unknown action" : title);
+        h.setTypeface(serifSC);
+        h.setTextSize(18);
+        h.setTextColor(th.dialogAccent);
+        card.addView(h);
+        final TextView d = new TextView(this);
+        d.setText(title == null ? "SourceBots doesn't know \u201C" + f[0] + "\u201D, so it can't do it." : describe(f));
+        d.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+        d.setTextSize(14);
+        card.addView(d);
+        if (title != null) {
+            final String key = "act:" + (current == null ? "" : current.id) + ":" + line.hashCode();
+            final boolean did = prefs.getBoolean(key, false);
+            boolean auto = isAutoConn(f[0]);
+            final Button go = goldButton(did ? "\u2713 Done" : auto ? "Sending…" : "Review and confirm");
+            go.setAllCaps(false);
+            go.setContentDescription(title + ". " + d.getText() + (did ? ". Done already." : auto ? ". Sending now." : ". Double-tap to review and confirm."));
+            go.setOnClickListener(v -> confirmAction(f, title, key, go));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+            lp.topMargin = dp(8);
+            card.addView(go, lp);
+            if (auto && !did) go.post(() -> startConnAction(f, key, go));
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(6);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private String when(String s) { long t = Biz.parseWhen(s); return t < 0 ? "(date not understood: " + s + ")" : Biz.fmt(t); }
+
+    private String describe(String[] f) {
+        switch (f[0]) {
+            case "SCHEDULE": return f[1] + "\n" + when(f[2]) + (f[3].isEmpty() ? "" : ", " + f[3] + " min") + (f[4].isEmpty() ? "" : "\n" + f[4]);
+            case "MESSAGE": {
+                boolean ok = Compose.intentFor(biz, f[1], f[2], f[3]) != null;
+                return "By " + f[1] + " to " + f[2] + ":\n\u201C" + f[3] + "\u201D" + (ok ? "" : "\nNo " + ("email".equalsIgnoreCase(f[1]) ? "email" : "phone number") + " saved for " + f[2] + " yet. Add it in Business, Customers.");
+            }
+            case "CUSTOMER": return f[1] + (f[2].isEmpty() ? "" : "\n" + f[2]) + (f[3].isEmpty() ? "" : "\n" + f[3]) + (f[4].isEmpty() ? "" : "\n" + f[4]) + (Biz.findByName(biz.customers, f[1]) != null ? "\n(updates the saved customer)" : "");
+            case "ITEM_ADD": return f[1] + ": quantity " + f[2] + ", price " + f[3] + (f[4].isEmpty() ? "" : ", low at " + f[4]);
+            case "ITEM_UPDATE": return f[1] + (f[2].isEmpty() ? "" : ": quantity " + f[2]) + (f[3].isEmpty() ? "" : ", price " + f[3]) + (Biz.findByName(biz.items, f[1]) == null ? "\n(not in inventory yet)" : "");
+            case "ITEM_REMOVE": return "Remove " + f[1] + " from inventory" + (Biz.findByName(biz.items, f[1]) == null ? " (not found)" : "");
+            case "ORDER": return f[1] + "\n" + f[2].replace(";", "\n") + "\nTotal " + f[3] + ", " + (f[4].isEmpty() ? "new" : f[4]);
+            case "ORDER_STATUS": return "Order #" + f[1] + " \u2192 " + f[2];
+            case "INVOICE": {
+                JSONObject o = biz.order((int) Actions.num(f[1]));
+                return o == null ? "Order #" + f[1] + " isn't saved, so there's nothing to invoice yet." : "Order #" + f[1] + ", " + o.optString("customer") + ", total " + Biz.money(o.optDouble("total")) + "\nSaved as a PDF in Download/SourceBots";
+            }
+            case "REMIND": return ("payment".equalsIgnoreCase(f[1]) ? "Payment reminder" : "Follow-up") + " for " + f[2] + "\n" + when(f[3]) + "\nDraft by " + f[4] + ": \u201C" + f[5] + "\u201D";
+            case "EXPENSE": return f[1] + " " + f[2] + (f[3].isEmpty() ? "" : ", " + f[3]) + (f[4].isEmpty() ? "" : ", " + f[4]);
+            case "EMAIL": case "POST": case "BUY": case "DELETE": case "DO": return describeConn(f);
+            default: return "Today's agenda, unpaid orders, low stock and follow-ups, built from your saved records.";
+        }
+    }
+
+    private String whatHappens(String[] f) {
+        switch (f[0]) {
+            case "SCHEDULE": return "Opens your Calendar app with this event filled in. You tap Save there. SourceBots also sets its own reminder 15 minutes before.";
+            case "MESSAGE": return "Opens " + f[1] + " with this message typed in. Nothing is sent until you press send there.";
+            case "INVOICE": return "Makes a PDF invoice and saves it in Download/SourceBots on this tablet. You can share it after.";
+            case "REMIND": return "Saves a reminder on this tablet. At that time a notification appears; tapping it opens " + f[4] + " with the draft typed in. You press send yourself.";
+            case "ITEM_REMOVE": return "Removes this item from your inventory list in this app.";
+            case "SUMMARY": return "Shows the summary. Nothing is changed.";
+            case "EMAIL": return "Sends this email now through your Email connection.";
+            case "POST": return "Sends this post now through your Post connection.";
+            case "DO": return "Runs this connection now.";
+            case "BUY": return f.length > 4 && f[4].startsWith("http") ? "Opens this page so you can pay yourself. SourceBots does not store a card or charge you." : "Sends this purchase request after you confirm. You still pay at the store.";
+            case "DELETE": return "Permanently removes what is listed, after you confirm. Outside files are only deleted if you pick them.";
+            default: return "Saves this in SourceBots on this tablet only.";
+        }
+    }
+
+    private void confirmAction(final String[] f, String title, final String key, final Button btn) {
+        if (isAutoConn(f[0])) { startConnAction(f, key, btn); return; }
+        if ("BUY".equals(f[0]) || "DELETE".equals(f[0])) { confirmDanger(f, title, key, btn); return; }
+        String again = prefs.getBoolean(key, false) ? "\n\nYou already did this once." : "";
+        if ("SUMMARY".equals(f[0])) { showSummary(); prefs.edit().putBoolean(key, true).apply(); return; }
+        showThemed(themedDialog(title).setView(dialogText(describe(f) + "\n\n" + whatHappens(f) + again))
+                .setPositiveButton("ITEM_REMOVE".equals(f[0]) ? "Remove" : "Do it", (x, y) -> {
+                    try {
+                        String r = runAction(f);
+                        prefs.edit().putBoolean(key, true).apply();
+                        btn.setText("\u2713 Done");
+                        if (r != null) toast(r);
+                    } catch (Exception e) { showThemed(themedDialog("Not done").setView(dialogText(e.getMessage())).setPositiveButton("OK", null)); }
+                }).setNegativeButton("Cancel", null));
+    }
+
+    private boolean isAutoConn(String t) { return "EMAIL".equals(t) || "POST".equals(t) || "DO".equals(t); }
+
+    /** Buy and Delete: Cancel is the default (focused) button; Do it / Delete is the danger action. */
+    private void confirmDanger(final String[] f, String title, final String key, final Button btn) {
+        String again = prefs.getBoolean(key, false) ? "\n\nYou already did this once." : "";
+        final AlertDialog d = showThemed(themedDialog(title).setView(dialogText(describe(f) + "\n\n" + whatHappens(f) + again))
+                .setPositiveButton("Cancel", null)
+                .setNegativeButton("DELETE".equals(f[0]) ? "Delete" : "Do it", (x, y) -> startConnAction(f, key, btn)));
+        Button cancel = d.getButton(AlertDialog.BUTTON_POSITIVE);
+        Button go = d.getButton(AlertDialog.BUTTON_NEGATIVE);
+        if (cancel != null) cancel.requestFocus();
+        if (go != null) go.setTextColor(th.sysText);
+    }
+
+    private String runAction(String[] f) throws Exception {
+        switch (f[0]) {
+            case "SCHEDULE": {
+                long start = Biz.parseWhen(f[2]);
+                if (start < 0) throw new Exception("The date wasn't understood. Ask the bot for YYYY-MM-DD HH:MM.");
+                double mins = Actions.num(f[3]);
+                if (Double.isNaN(mins) || mins <= 0) mins = 60;
+                long rem = start - 15 * 60000L;
+                if (rem < System.currentTimeMillis()) rem = start;
+                addReminder("event", "Coming up: " + f[1] + " at " + new java.text.SimpleDateFormat("h:mm a", Locale.US).format(start), rem, "", "", "");
+                Intent i = new Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+                        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+                        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, start + (long) (mins * 60000))
+                        .putExtra(android.provider.CalendarContract.Events.TITLE, f[1])
+                        .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, f[4]);
+                try { startActivity(i); } catch (Exception e) { return "No calendar app found. The SourceBots reminder is set."; }
+                return "Reminder set. Tap Save in your calendar.";
+            }
+            case "MESSAGE": {
+                Intent i = Compose.intentFor(biz, f[1], f[2], f[3]);
+                if (i == null) throw new Exception("No " + ("email".equalsIgnoreCase(f[1]) ? "email address" : "phone number") + " for " + f[2] + ". Add it in Business, Customers, or use sms, email or whatsapp.");
+                try { startActivity(i); } catch (Exception e) { throw new Exception("No app on this tablet can open that (" + f[1] + ")."); }
+                return null;
+            }
+            case "CUSTOMER": {
+                JSONObject o = Biz.findByName(biz.customers, f[1]);
+                if (o == null) { o = new JSONObject(); biz.customers.put(o); }
+                o.put("name", f[1]);
+                if (!f[2].isEmpty()) o.put("phone", f[2]);
+                if (!f[3].isEmpty()) o.put("email", f[3]);
+                if (!f[4].isEmpty()) o.put("notes", f[4]);
+                biz.save(); return "Customer saved";
+            }
+            case "ITEM_ADD":
+            case "ITEM_UPDATE": {
+                JSONObject o = Biz.findByName(biz.items, f[1]);
+                if (o == null) { if ("ITEM_UPDATE".equals(f[0])) throw new Exception(f[1] + " isn't in your inventory."); o = new JSONObject().put("name", f[1]); biz.items.put(o); }
+                if (!Double.isNaN(Actions.num(f[2]))) o.put("qty", Actions.num(f[2]));
+                if (!Double.isNaN(Actions.num(f[3]))) o.put("price", Actions.num(f[3]));
+                if (f.length > 4 && !Double.isNaN(Actions.num(f[4]))) o.put("lowAt", Actions.num(f[4]));
+                biz.save(); return "Inventory saved";
+            }
+            case "ITEM_REMOVE": {
+                JSONObject o = Biz.findByName(biz.items, f[1]);
+                if (o == null) throw new Exception(f[1] + " isn't in your inventory.");
+                Biz.remove(biz.items, o); biz.save(); return "Removed";
+            }
+            case "ORDER": {
+                double t = Actions.num(f[3]);
+                String st = java.util.Arrays.asList(Biz.ORDER_STATUSES).contains(f[4].toLowerCase(Locale.US)) ? f[4].toLowerCase(Locale.US) : "new";
+                int n = biz.nextOrder++;
+                biz.orders.put(new JSONObject().put("number", n).put("customer", f[1]).put("items", f[2].replace(";", "\n")).put("total", Double.isNaN(t) ? 0 : t).put("status", st).put("created", System.currentTimeMillis()));
+                biz.save(); return "Order #" + n + " saved";
+            }
+            case "ORDER_STATUS": {
+                JSONObject o = biz.order((int) Actions.num(f[1]));
+                if (o == null) throw new Exception("Order #" + f[1] + " isn't saved.");
+                String st = f[2].toLowerCase(Locale.US);
+                if (!java.util.Arrays.asList(Biz.ORDER_STATUSES).contains(st)) throw new Exception("Status must be new, paid, shipped or done.");
+                o.put("status", st); biz.save(); return "Order #" + f[1] + " is " + st;
+            }
+            case "INVOICE": {
+                JSONObject o = biz.order((int) Actions.num(f[1]));
+                if (o == null) throw new Exception("Order #" + f[1] + " isn't saved.");
+                makeInvoice(o); return null;
+            }
+            case "REMIND": {
+                long w = Biz.parseWhen(f[3]);
+                if (w < 0) throw new Exception("The date wasn't understood. Ask the bot for YYYY-MM-DD HH:MM.");
+                boolean pay = "payment".equalsIgnoreCase(f[1]);
+                addReminder(pay ? "payment" : "followup", (pay ? "Payment reminder: " : "Follow up: ") + f[2], w, f[4].toLowerCase(Locale.US), f[2], f[5]);
+                return "Reminder set for " + Biz.fmt(w);
+            }
+            case "EXPENSE": {
+                double a = Actions.num(f[2]);
+                if (Double.isNaN(a)) throw new Exception("The amount wasn't understood.");
+                String date = f[4].matches("\\d{4}-\\d{2}-\\d{2}") ? f[4] : Biz.DAY.format(new java.util.Date());
+                biz.money.put(new JSONObject().put("type", "income".equalsIgnoreCase(f[1]) ? "income" : "expense").put("amount", Math.abs(a)).put("note", f[3]).put("date", date));
+                biz.save(); return "Saved in Money";
+            }
+        }
+        return null;
+    }
+
+    private void addReminder(String kind, String title, long when, String channel, String to, String text) throws Exception {
+        JSONObject r = new JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("kind", kind).put("title", title).put("when", when)
+                .put("channel", channel).put("to", to).put("text", text).put("done", false);
+        biz.reminders.put(r);
+        biz.save();
+        ReminderReceiver.schedule(this, r);
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7);
+    }
+
+    private void makeInvoice(JSONObject o) throws Exception {
+        final Uri u = Invoice.make(this, biz, o);
+        biz.invoices.put(new JSONObject().put("order", o.optInt("number")).put("customer", o.optString("customer")).put("total", o.optDouble("total")).put("uri", u.toString()).put("created", System.currentTimeMillis()));
+        biz.save();
+        showThemed(themedDialog("Invoice saved").setView(dialogText("INV-" + o.optInt("number") + " is in Download/SourceBots."))
+                .setPositiveButton("Share", (x, y) -> sharePdf(u)).setNeutralButton("Open", (x, y) -> openPdf(u)).setNegativeButton("Close", null));
+    }
+
+    private void sharePdf(Uri u) {
+        Intent i = new Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(Intent.createChooser(i, "Share invoice"));
+    }
+
+    private void openPdf(Uri u) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); }
+        catch (Exception e) { toast("No PDF viewer found"); }
+    }
+
+    private void showSummary() {
+        final String s = biz.summary();
+        showThemed(themedDialog("Daily summary").setView(wrap(withText(s))).setPositiveButton("Copy", (x, y) -> copy(s)).setNegativeButton("Close", null));
+    }
+
+    private void open(Intent i, String what) {
+        if (i == null) { toast("No " + what + " saved for this customer"); return; }
+        try { startActivity(i); } catch (Exception e) { toast("No app found for " + what); }
+    }
+
+    // ===== Business page: Today, Customers, Inventory, Orders, Invoices, Reminders, Money =====
+
+    private View businessView() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), dp(4), dp(12), dp(20));
+        sv.addView(col);
+        section(col, biz.businessName.isEmpty() ? "Business" : biz.businessName);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setPadding(0, dp(8), 0, dp(6));
+        hs.addView(tabs);
+        for (final String t : new String[]{"Today", "Customers", "Inventory", "Orders", "Invoices", "Reminders", "Money"}) {
+            TextView p = pill(t, t.equals(bizTab));
+            p.setContentDescription(t + (t.equals(bizTab) ? ", selected" : ""));
+            p.setOnClickListener(v -> { bizTab = t; show("business"); });
+            tabs.addView(p, pillParams());
+        }
+        col.addView(hs);
+        try {
+            switch (bizTab) {
+                case "Customers": customersTab(col); break;
+                case "Inventory": inventoryTab(col); break;
+                case "Orders": ordersTab(col); break;
+                case "Invoices": invoicesTab(col); break;
+                case "Reminders": remindersTab(col); break;
+                case "Money": moneyTab(col); break;
+                default: todayTab(col);
+            }
+        } catch (Exception e) { col.addView(systemRow("Couldn't show this list: " + e.getMessage(), null)); }
+        return sv;
+    }
+
+    private void addButton(LinearLayout col, String label, View.OnClickListener l) {
+        Button b = goldButton(label);
+        b.setAllCaps(false);
+        b.setContentDescription(label);
+        b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+        lp.topMargin = dp(4); lp.bottomMargin = dp(4);
+        col.addView(b, lp);
+    }
+
+    private void empty(LinearLayout col, String s) {
+        TextView e = new TextView(this);
+        e.setText(s);
+        e.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+        e.setTextSize(15);
+        e.setPadding(dp(4), dp(12), dp(4), 0);
+        col.addView(e);
+    }
+
+    /** One record row: title, detail, optional alert flag, and small pill buttons. */
+    private void bizRow(LinearLayout col, String title, String detail, String flag, String[] labels, View.OnClickListener[] acts) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFDF8"), th.fieldStroke, 14));
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(th.night ? Color.WHITE : th.fieldText);
+        top.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (flag != null) {
+            TextView fl = pill(flag, false);
+            fl.setTextColor(th.sysText);
+            fl.setBackground(rounded(th.sysBg, th.sysStroke, 15));
+            top.addView(fl, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26)));
+        }
+        row.addView(top);
+        if (detail != null && !detail.isEmpty()) {
+            TextView d = new TextView(this);
+            d.setText(detail);
+            d.setTextSize(14);
+            d.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+            row.addView(d);
+        }
+        if (labels != null && labels.length > 0) {
+            LinearLayout btns = new LinearLayout(this);
+            btns.setPadding(0, dp(6), 0, 0);
+            for (int i = 0; i < labels.length; i++) {
+                TextView p = pill(labels[i], i == 0);
+                p.setContentDescription(labels[i] + ": " + title);
+                p.setOnClickListener(acts[i]);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+                lp.rightMargin = dp(6);
+                btns.addView(p, lp);
+            }
+            HorizontalScrollView hs = new HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(btns);
+            row.addView(hs);
+        }
+        row.setContentDescription(title + ". " + (flag == null ? "" : flag + ". ") + (detail == null ? "" : detail));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        col.addView(row, lp);
+    }
+
+    private void form(String title, String[] labels, String[] values, final Form done) {
+        LinearLayout box = dialogBox();
+        final EditText[] e = new EditText[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            e[i] = field(box, labels[i], values[i] == null ? "" : values[i], false);
+            if (labels[i].startsWith("Items") || labels[i].startsWith("Notes")) { e[i].setSingleLine(false); e[i].setMinLines(2); }
+            if (labels[i].startsWith("Phone")) e[i].setInputType(InputType.TYPE_CLASS_PHONE);
+            if (labels[i].startsWith("Email")) e[i].setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        }
+        showThemed(themedDialog(title).setView(wrap(box)).setPositiveButton("Save", (x, y) -> {
+            String[] v = new String[e.length];
+            for (int i = 0; i < e.length; i++) v[i] = e[i].getText().toString().trim();
+            try { done.done(v); biz.save(); show("business"); } catch (Exception ex) { toast(ex.getMessage()); }
+        }).setNegativeButton("Cancel", null));
+    }
+
+    private void confirmRemove(final String what, final Runnable r) {
+        showThemed(themedDialog("Remove?").setView(dialogText(what + " will be removed from this app. Nothing outside the app is touched."))
+                .setPositiveButton("Remove", (x, y) -> { r.run(); biz.save(); show("business"); }).setNegativeButton("Keep", null));
+    }
+
+    private void todayTab(LinearLayout col) {
+        addButton(col, biz.businessName.isEmpty() ? "Set business name (for invoices)" : "Change business name", v ->
+                form("Business name", new String[]{"Business name"}, new String[]{biz.businessName}, x -> biz.businessName = x[0]));
+        final String s = biz.summary();
+        bizRow(col, "Daily summary", s, null, new String[]{"Copy"}, new View.OnClickListener[]{v -> copy(s)});
+    }
+
+    private void customersTab(LinearLayout col) {
+        addButton(col, "+ Add customer", v -> form("Add customer", new String[]{"Name", "Phone (with country code for WhatsApp)", "Email", "Notes"}, new String[4], x -> {
+            if (x[0].isEmpty()) throw new Exception("Name is needed");
+            biz.customers.put(new JSONObject().put("name", x[0]).put("phone", x[1]).put("email", x[2]).put("notes", x[3]));
+        }));
+        if (biz.customers.length() == 0) empty(col, "No customers yet. Add one here, or a bot can suggest one for you to confirm.");
+        for (final JSONObject c : Biz.list(biz.customers)) {
+            String d = c.optString("phone") + (c.optString("email").isEmpty() ? "" : "  \u00B7  " + c.optString("email")) + (c.optString("notes").isEmpty() ? "" : "\n" + c.optString("notes"));
+            bizRow(col, c.optString("name"), d.trim(), null, new String[]{"Text", "Email", "WhatsApp", "Edit", "Remove"}, new View.OnClickListener[]{
+                    v -> open(Compose.intentFor(biz, "sms", c.optString("name"), ""), "phone number"),
+                    v -> open(Compose.intentFor(biz, "email", c.optString("name"), ""), "email"),
+                    v -> open(Compose.intentFor(biz, "whatsapp", c.optString("name"), ""), "phone number"),
+                    v -> form("Edit customer", new String[]{"Name", "Phone (with country code for WhatsApp)", "Email", "Notes"},
+                            new String[]{c.optString("name"), c.optString("phone"), c.optString("email"), c.optString("notes")}, x -> {
+                                if (x[0].isEmpty()) throw new Exception("Name is needed");
+                                c.put("name", x[0]).put("phone", x[1]).put("email", x[2]).put("notes", x[3]);
+                            }),
+                    v -> confirmRemove(c.optString("name"), () -> Biz.remove(biz.customers, c))});
+        }
+    }
+
+    private void inventoryTab(LinearLayout col) {
+        addButton(col, "+ Add item", v -> form("Add item", new String[]{"Item", "Quantity", "Price", "Low-stock level"}, new String[]{"", "", "", "2"}, x -> {
+            if (x[0].isEmpty()) throw new Exception("Item name is needed");
+            biz.items.put(new JSONObject().put("name", x[0]).put("qty", nz(x[1])).put("price", nz(x[2])).put("lowAt", nz(x[3])));
+        }));
+        if (biz.items.length() == 0) empty(col, "No items yet.");
+        for (final JSONObject i : Biz.list(biz.items)) {
+            bizRow(col, i.optString("name"), "Quantity " + Biz.fmtQty(i.optDouble("qty")) + "  \u00B7  Price " + Biz.money(i.optDouble("price")) + "  \u00B7  Low at " + Biz.fmtQty(i.optDouble("lowAt")),
+                    Biz.low(i) ? "Low stock" : null, new String[]{"Edit", "Remove"}, new View.OnClickListener[]{
+                            v -> form("Edit item", new String[]{"Item", "Quantity", "Price", "Low-stock level"},
+                                    new String[]{i.optString("name"), Biz.fmtQty(i.optDouble("qty")), Biz.money(i.optDouble("price")), Biz.fmtQty(i.optDouble("lowAt"))}, x -> {
+                                        if (x[0].isEmpty()) throw new Exception("Item name is needed");
+                                        i.put("name", x[0]).put("qty", nz(x[1])).put("price", nz(x[2])).put("lowAt", nz(x[3]));
+                                    }),
+                            v -> confirmRemove(i.optString("name"), () -> Biz.remove(biz.items, i))});
+        }
+    }
+
+    private static double nz(String s) { double d = Actions.num(s); return Double.isNaN(d) ? 0 : d; }
+
+    private void ordersTab(LinearLayout col) {
+        addButton(col, "+ Add order", v -> form("Add order", new String[]{"Customer", "Items (one per line)", "Total", "Status (new, paid, shipped, done)"}, new String[]{"", "", "", "new"}, x -> {
+            if (x[0].isEmpty()) throw new Exception("Customer is needed");
+            String st = java.util.Arrays.asList(Biz.ORDER_STATUSES).contains(x[3].toLowerCase(Locale.US)) ? x[3].toLowerCase(Locale.US) : "new";
+            biz.orders.put(new JSONObject().put("number", biz.nextOrder++).put("customer", x[0]).put("items", x[1]).put("total", nz(x[2])).put("status", st).put("created", System.currentTimeMillis()));
+        }));
+        if (biz.orders.length() == 0) empty(col, "No orders yet.");
+        List<JSONObject> l = Biz.list(biz.orders);
+        Collections.reverse(l);
+        for (final JSONObject o : l) {
+            bizRow(col, "#" + o.optInt("number") + "  " + o.optString("customer"), o.optString("items") + "\nTotal " + Biz.money(o.optDouble("total")) + "  \u00B7  " + o.optString("status"),
+                    "new".equals(o.optString("status")) ? "Unpaid" : null, new String[]{"Status", "Invoice", "Remove"}, new View.OnClickListener[]{
+                            v -> {
+                                final AlertDialog[] d = new AlertDialog[1];
+                                d[0] = showThemed(themedDialog("Order #" + o.optInt("number")).setSingleChoiceItems(Biz.ORDER_STATUSES,
+                                        java.util.Arrays.asList(Biz.ORDER_STATUSES).indexOf(o.optString("status")), (x, w) -> {
+                                            try { o.put("status", Biz.ORDER_STATUSES[w]); } catch (Exception ignored) {}
+                                            biz.save(); d[0].dismiss(); show("business");
+                                        }).setNegativeButton("Cancel", null));
+                            },
+                            v -> { try { makeInvoice(o); } catch (Exception e) { toast("Invoice not made: " + e.getMessage()); } },
+                            v -> confirmRemove("Order #" + o.optInt("number"), () -> Biz.remove(biz.orders, o))});
+        }
+    }
+
+    private void invoicesTab(LinearLayout col) {
+        if (biz.invoices.length() == 0) empty(col, "No invoices yet. Open Orders and tap Invoice on an order.");
+        List<JSONObject> l = Biz.list(biz.invoices);
+        Collections.reverse(l);
+        for (final JSONObject i : l) {
+            final Uri u = Uri.parse(i.optString("uri"));
+            bizRow(col, "INV-" + i.optInt("order") + "  " + i.optString("customer"), "Total " + Biz.money(i.optDouble("total")) + "  \u00B7  " + Biz.fmt(i.optLong("created")) + "\nDownload/SourceBots", null,
+                    new String[]{"Share", "Open", "Remove from list"}, new View.OnClickListener[]{v -> sharePdf(u), v -> openPdf(u),
+                            v -> confirmRemove("This invoice entry (the PDF stays in Downloads)", () -> Biz.remove(biz.invoices, i))});
+        }
+    }
+
+    private void remindersTab(LinearLayout col) {
+        if (biz.reminders.length() == 0) empty(col, "No reminders yet. Bots can suggest schedules, payment reminders and follow-ups for you to confirm.");
+        List<JSONObject> l = Biz.list(biz.reminders);
+        Collections.sort(l, (a, b) -> Long.compare(a.optLong("when"), b.optLong("when")));
+        for (final JSONObject r : l) {
+            boolean done = r.optBoolean("done");
+            boolean late = !done && r.optLong("when") < System.currentTimeMillis();
+            String d = Biz.fmt(r.optLong("when")) + (r.optString("channel").isEmpty() ? "" : "\nDraft by " + r.optString("channel") + " to " + r.optString("to") + ": \u201C" + r.optString("text") + "\u201D");
+            bizRow(col, (done ? "\u2713 " : "") + r.optString("title"), d, late ? "Due" : null,
+                    new String[]{r.optString("channel").isEmpty() ? "Open app" : "Open draft", done ? "Not done" : "Mark done", "Remove"}, new View.OnClickListener[]{
+                            v -> { if (r.optString("channel").isEmpty()) toast(r.optString("title")); else open(Compose.intentFor(biz, r.optString("channel"), r.optString("to"), r.optString("text")), r.optString("channel") + " contact"); },
+                            v -> { try { r.put("done", !r.optBoolean("done")); } catch (Exception ignored) {} if (r.optBoolean("done")) ReminderReceiver.cancel(this, r); else ReminderReceiver.schedule(this, r); biz.save(); show("business"); },
+                            v -> confirmRemove(r.optString("title"), () -> { ReminderReceiver.cancel(this, r); Biz.remove(biz.reminders, r); })});
+        }
+    }
+
+    private void moneyTab(LinearLayout col) {
+        double[] t = biz.monthTotals();
+        bizRow(col, "This month", "Income " + Biz.money(t[0]) + "\nExpenses " + Biz.money(t[1]) + "\nNet " + Biz.money(t[0] - t[1]), t[0] - t[1] < 0 ? "Negative" : null, null, null);
+        addButton(col, "+ Add expense or income", v -> form("Money entry", new String[]{"Type (expense or income)", "Amount", "Note", "Date (YYYY-MM-DD)"},
+                new String[]{"expense", "", "", Biz.DAY.format(new java.util.Date())}, x -> {
+                    double a = Actions.num(x[1]);
+                    if (Double.isNaN(a)) throw new Exception("Amount is needed");
+                    biz.money.put(new JSONObject().put("type", x[0].toLowerCase(Locale.US).startsWith("inc") ? "income" : "expense").put("amount", Math.abs(a)).put("note", x[2])
+                            .put("date", x[3].matches("\\d{4}-\\d{2}-\\d{2}") ? x[3] : Biz.DAY.format(new java.util.Date())));
+                }));
+        String ym = Biz.DAY.format(new java.util.Date()).substring(0, 7);
+        List<JSONObject> l = Biz.list(biz.money);
+        Collections.reverse(l);
+        int n = 0;
+        for (final JSONObject m : l) {
+            if (!m.optString("date").startsWith(ym)) continue;
+            n++;
+            bizRow(col, ("income".equals(m.optString("type")) ? "+ " : "\u2212 ") + Biz.money(m.optDouble("amount")) + "  " + m.optString("note"), m.optString("date") + "  \u00B7  " + m.optString("type"), null,
+                    new String[]{"Remove"}, new View.OnClickListener[]{v -> confirmRemove("This entry", () -> Biz.remove(biz.money, m))});
+        }
+        if (n == 0) empty(col, "No entries this month.");
+    }
+
+    // ===== Connections: EMAIL / POST / BUY / DELETE / DO =====
+
+    private String describeConn(String[] f) {
+        try {
+            if ("DELETE".equals(f[0]) && !isConnDelete(f)) return "Will remove:\n" + deletePlan(f[1]).summary;
+            if ("BUY".equals(f[0]) && f.length > 4 && f[4].toLowerCase(Locale.US).startsWith("http"))
+                return f[1] + " from " + f[2] + " at " + f[3] + "\n" + f[4];
+            ConnRun.Req r = previewConn(f);
+            return r.preview;
+        } catch (Exception e) { return e.getMessage(); }
+    }
+
+    private boolean isConnDelete(String[] f) {
+        return conns.find(f[1]) != null && "delete".equals(conns.find(f[1]).kind);
+    }
+
+    private ConnSpec pickConn(String kind, String name) throws Exception {
+        if (name != null && !name.isEmpty()) {
+            ConnSpec c = conns.find(name);
+            if (c != null) return c;
+            throw new Exception("No connection named \u201C" + name + "\u201D. Add it in Settings, Connections.");
+        }
+        ConnSpec c = conns.firstOfKind(kind);
+        if (c == null) throw new Exception("No " + kind + " connection yet. Add one in Settings, Connections.");
+        return c;
+    }
+
+    private Map<String, String> paramsFrom(String[] f, int start) {
+        StringBuilder b = new StringBuilder();
+        for (int i = start; i < f.length; i++) if (f[i] != null && !f[i].isEmpty()) { if (b.length() > 0) b.append("; "); b.append(f[i]); }
+        String s = b.toString();
+        if (s.contains("=")) return ConnSpec.kv(s);
+        return new LinkedHashMap<>();
+    }
+
+    private ConnRun.Req previewConn(String[] f) throws Exception {
+        ConnSpec c; Map<String, String> p = new LinkedHashMap<>();
+        if ("EMAIL".equals(f[0])) {
+            boolean named = conns.find(f[1]) != null;
+            c = pickConn("email", named ? f[1] : null);
+            int i = named ? 2 : 1;
+            p = paramsFrom(f, i);
+            if (p.isEmpty()) { if (i < f.length) p.put("to", f[i]); if (i + 1 < f.length) p.put("subject", f[i + 1]); if (i + 2 < f.length) p.put("text", f[i + 2]); }
+        } else if ("POST".equals(f[0])) {
+            boolean named = conns.find(f[1]) != null;
+            c = pickConn("post", named ? f[1] : null);
+            p = paramsFrom(f, named ? 2 : 1);
+            if (p.isEmpty()) { StringBuilder t = new StringBuilder(); for (int i = named ? 2 : 1; i < f.length; i++) { if (t.length() > 0) t.append(" | "); t.append(f[i]); } p.put("text", t.toString()); }
+        } else if ("DO".equals(f[0]) || "BUY".equals(f[0]) || "DELETE".equals(f[0])) {
+            String kind = "DO".equals(f[0]) ? "other" : f[0].toLowerCase(Locale.US);
+            boolean named = conns.find(f[1]) != null;
+            c = pickConn(kind, named ? f[1] : ("DO".equals(f[0]) ? f[1] : null));
+            p = paramsFrom(f, named || "DO".equals(f[0]) ? 2 : 1);
+        } else throw new Exception("Not a connection action.");
+        java.util.List<String> miss = conns.missingSecrets(c);
+        if (!miss.isEmpty()) throw new Exception("Save the secret " + miss.get(0) + " on the " + c.name + " connection first.");
+        return conns.build(c, p);
+    }
+
+    private void startConnAction(final String[] f, final String key, final Button btn) {
+        try {
+            if ("BUY".equals(f[0]) && f.length > 4 && f[4].toLowerCase(Locale.US).startsWith("http")) {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(f[4])));
+                conns.log("BUY", null, f[1] + " at " + f[3] + " \u00b7 " + f[4], "Opened the store page. You pay there.", true);
+                if (key != null) prefs.edit().putBoolean(key, true).apply();
+                if (btn != null) btn.setText("\u2713 Done");
+                toast("Opened the store page. You pay there.");
+                return;
+            }
+            if ("DELETE".equals(f[0]) && !isConnDelete(f)) { runDelete(f[1], key, btn); return; }
+            ConnSpec c; Map<String, String> p;
+            // rebuild from previewConn's rules
+            if ("EMAIL".equals(f[0])) {
+                boolean named = conns.find(f[1]) != null;
+                c = pickConn("email", named ? f[1] : null);
+                int i = named ? 2 : 1;
+                p = paramsFrom(f, i);
+                if (p.isEmpty()) { if (i < f.length) p.put("to", f[i]); if (i + 1 < f.length) p.put("subject", f[i + 1]); if (i + 2 < f.length) p.put("text", f[i + 2]); }
+            } else if ("POST".equals(f[0])) {
+                boolean named = conns.find(f[1]) != null;
+                c = pickConn("post", named ? f[1] : null);
+                p = paramsFrom(f, named ? 2 : 1);
+                if (p.isEmpty()) { StringBuilder t = new StringBuilder(); for (int i = named ? 2 : 1; i < f.length; i++) { if (t.length() > 0) t.append(" | "); t.append(f[i]); } p.put("text", t.toString()); }
+            } else {
+                String kind = "DO".equals(f[0]) ? "other" : f[0].toLowerCase(Locale.US);
+                boolean named = conns.find(f[1]) != null;
+                c = pickConn(kind, named ? f[1] : ("DO".equals(f[0]) ? f[1] : null));
+                p = paramsFrom(f, named || "DO".equals(f[0]) ? 2 : 1);
+            }
+            sendConn(c, p, f[0], key, btn);
+        } catch (Exception e) {
+            if (btn != null) { btn.setText("Retry"); btn.setEnabled(true); btn.setContentDescription("Retry: " + e.getMessage()); }
+            showThemed(themedDialog("Not done").setView(dialogText(e.getMessage())).setPositiveButton("OK", null));
+        }
+    }
+
+    private void sendConn(final ConnSpec c, final Map<String, String> p, final String type, final String key, final Button btn) {
+        final ConnRun.Req r;
+        try { r = conns.build(c, p); }
+        catch (Exception e) { showThemed(themedDialog("Not done").setView(dialogText(e.getMessage())).setPositiveButton("OK", null)); return; }
+        if ("EMAIL".equals(type) || "email".equals(c.kind)) {
+            showThemed(themedDialog("Send this email?").setView(wrap(withText("Using " + c.name + "\n\n" + r.preview)))
+                    .setPositiveButton("Cancel", null)
+                    .setNegativeButton("Send", (x, y) -> sendConnNow(c, r, type, key, btn)));
+            return;
+        }
+        sendConnNow(c, r, type, key, btn);
+    }
+
+    private void sendConnNow(final ConnSpec c, final ConnRun.Req r, final String type, final String key, final Button btn) {
+        if (btn != null) { btn.setEnabled(false); btn.setText("Sending\u2026"); }
+        bg.execute(() -> {
+            try {
+                String res = conns.send(c, r);
+                conns.log(type, c, r.preview, res, true);
+                ui.post(() -> {
+                    if (key != null) prefs.edit().putBoolean(key, true).apply();
+                    if (btn != null) { btn.setEnabled(true); btn.setText("\u2713 Done"); }
+                    toast(res);
+                    if (messageList != null) messageList.announceForAccessibility(res);
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                conns.log(type, c, r.preview, msg, false);
+                ui.post(() -> {
+                    if (btn != null) { btn.setEnabled(true); btn.setText("Retry"); }
+                    showThemed(themedDialog("Not done").setView(dialogText(msg)).setPositiveButton("OK", null));
+                });
+            }
+        });
+    }
+
+    static final class DelPlan { String summary = ""; java.util.List<Runnable> acts = new ArrayList<>(); }
+
+    private DelPlan deletePlan(String target) throws Exception {
+        DelPlan p = new DelPlan();
+        String t = target == null ? "" : target.trim();
+        if (t.isEmpty()) throw new Exception("Say what to delete.");
+        if (t.equalsIgnoreCase("file") || t.equalsIgnoreCase("a file") || t.toLowerCase(Locale.US).startsWith("file ")) {
+            p.summary = "A file you pick next (from this tablet's files).";
+            p.acts.add(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                startActivityForResult(i, REQ_DEL_FILE);
+            });
+            return p;
+        }
+        String low = t.toLowerCase(Locale.US);
+        for (final Store.Bot b : new ArrayList<>(store.bots)) if (b.name.equalsIgnoreCase(t) || low.equals("bot " + b.name.toLowerCase(Locale.US))) {
+            p.summary += "\u2022 Bot \u201C" + b.name + "\u201D, its chat and its tasks\n";
+            p.acts.add(() -> {
+                store.bots.remove(b);
+                java.util.List<Store.Task> keep = new ArrayList<>();
+                for (Store.Task x : store.tasks) if (!b.id.equals(x.botId)) keep.add(x);
+                store.tasks.clear(); store.tasks.addAll(keep); store.saveTasks();
+                store.saveMessages(b.id, new ArrayList<Store.Msg>());
+                store.saveBots();
+                if (current == b) { current = store.bots.isEmpty() ? null : store.bots.get(0); msgs = current == null ? new ArrayList<Store.Msg>() : store.messages(current.id); }
+            });
+        }
+        if (low.equals("this chat") || low.equals("chat") || low.endsWith(" chat")) {
+            if (current != null) {
+                p.summary += "\u2022 Chat with " + current.name + "\n";
+                final Store.Bot b = current;
+                p.acts.add(() -> { msgs.clear(); store.saveMessages(b.id, msgs); if ("chat".equals(screen)) show("chat"); });
+            }
+        }
+        for (final Store.Task x : new ArrayList<>(store.tasks)) if (x.title.equalsIgnoreCase(t) || low.equals("task " + x.title.toLowerCase(Locale.US))) {
+            p.summary += "\u2022 Task \u201C" + x.title + "\u201D\n";
+            p.acts.add(() -> { store.tasks.remove(x); store.saveTasks(); });
+        }
+        for (final JSONObject o : Biz.list(biz.customers)) if (o.optString("name").equalsIgnoreCase(t) || low.equals("customer " + o.optString("name").toLowerCase(Locale.US))) {
+            p.summary += "\u2022 Customer \u201C" + o.optString("name") + "\u201D\n";
+            p.acts.add(() -> Biz.remove(biz.customers, o));
+        }
+        for (final JSONObject o : Biz.list(biz.items)) if (o.optString("name").equalsIgnoreCase(t) || low.equals("item " + o.optString("name").toLowerCase(Locale.US))) {
+            p.summary += "\u2022 Inventory item \u201C" + o.optString("name") + "\u201D\n";
+            p.acts.add(() -> Biz.remove(biz.items, o));
+        }
+        if (low.startsWith("order ") || low.startsWith("#")) {
+            JSONObject o = biz.order((int) Actions.num(t));
+            if (o != null) { final JSONObject fo = o; p.summary += "\u2022 Order #" + o.optInt("number") + "\n"; p.acts.add(() -> Biz.remove(biz.orders, fo)); }
+        }
+        for (final JSONObject o : Biz.list(biz.reminders)) if (o.optString("title").equalsIgnoreCase(t)) {
+            p.summary += "\u2022 Reminder \u201C" + o.optString("title") + "\u201D\n";
+            p.acts.add(() -> { ReminderReceiver.cancel(this, o); Biz.remove(biz.reminders, o); });
+        }
+        if (p.acts.isEmpty()) throw new Exception("Nothing named \u201C" + t + "\u201D was found to delete.");
+        return p;
+    }
+
+    private void runDelete(String target, final String key, final Button btn) {
+        try {
+            final DelPlan p = deletePlan(target);
+            if (p.acts.size() == 1 && target.trim().toLowerCase(Locale.US).startsWith("file")) { p.acts.get(0).run(); return; }
+            for (Runnable r : p.acts) r.run();
+            biz.save();
+            conns.log("DELETE", null, p.summary.trim(), "Removed from this app.", true);
+            if (key != null) prefs.edit().putBoolean(key, true).apply();
+            if (btn != null) btn.setText("\u2713 Done");
+            toast("Removed");
+            show(screen);
+        } catch (Exception e) { showThemed(themedDialog("Not done").setView(dialogText(e.getMessage())).setPositiveButton("OK", null)); }
+    }
+
+    private void finishDeleteFile(Uri uri) {
+        pendingDelFile = uri;
+        String name = uri.getLastPathSegment();
+        showThemed(themedDialog("Delete this file?").setView(dialogText("This deletes the file you picked from this tablet:\n" + name + "\nThis cannot be undone."))
+                .setPositiveButton("Cancel", null)
+                .setNegativeButton("Delete", (x, y) -> {
+                    try {
+                        if (getContentResolver().delete(uri, null, null) > 0) {
+                            conns.log("DELETE", null, "File " + name, "Deleted.", true);
+                            toast("File deleted");
+                        } else throw new Exception("The file could not be deleted. Some folders don't allow it.");
+                    } catch (Exception e) { toast(e.getMessage()); conns.log("DELETE", null, "File " + name, String.valueOf(e.getMessage()), false); }
+                }));
+    }
+
+    private void showActivity() {
+        String t = conns.activityText();
+        showThemed(themedDialog("Activity log").setView(wrap(withText(t)))
+                .setPositiveButton("Copy", (x, y) -> copy(t)).setNegativeButton("Close", null));
+    }
+
+    private void manualEmail() {
+        LinearLayout box = dialogBox();
+        final ConnSpec c;
+        try { c = pickConn("email", null); } catch (Exception e) { showThemed(themedDialog("Email").setView(dialogText(e.getMessage())).setPositiveButton("Connections\u2026", (x, y) -> showConnections()).setNegativeButton("Cancel", null)); return; }
+        box.addView(dialogTextSmall("Using " + c.name + ". The email is sent when you tap Send."));
+        final EditText to = field(box, "To", "", false);
+        final EditText sub = field(box, "Subject", "", false);
+        final EditText body = field(box, "Message", "", false);
+        body.setSingleLine(false); body.setMinLines(3);
+        showThemed(themedDialog("Email").setView(wrap(box)).setPositiveButton("Send", (x, y) -> {
+            Map<String, String> p = new LinkedHashMap<>();
+            p.put("to", to.getText().toString().trim());
+            p.put("subject", sub.getText().toString().trim());
+            p.put("text", body.getText().toString());
+            sendConn(c, p, "EMAIL", null, null);
+        }).setNegativeButton("Cancel", null));
+    }
+
+    private void manualPost() {
+        LinearLayout box = dialogBox();
+        final ConnSpec c;
+        try { c = pickConn("post", null); } catch (Exception e) { showThemed(themedDialog("Post").setView(dialogText(e.getMessage())).setPositiveButton("Connections\u2026", (x, y) -> showConnections()).setNegativeButton("Cancel", null)); return; }
+        box.addView(dialogTextSmall("Using " + c.name + ". This is sent when you tap Post."));
+        final EditText body = field(box, "Text", "", false);
+        body.setSingleLine(false); body.setMinLines(3);
+        showThemed(themedDialog("Post").setView(wrap(box)).setPositiveButton("Post", (x, y) -> {
+            Map<String, String> p = new LinkedHashMap<>(); p.put("text", body.getText().toString());
+            sendConn(c, p, "POST", null, null);
+        }).setNegativeButton("Cancel", null));
+    }
+
+    private void manualBuy() {
+        LinearLayout box = dialogBox();
+        final EditText item = field(box, "Item", "", false);
+        final EditText store = field(box, "Store", "", false);
+        final EditText price = field(box, "Price", "", false);
+        final EditText url = field(box, "Page to open (https://\u2026)", "", false);
+        box.addView(dialogTextSmall("Cancel is the default. Do it only opens the page. You pay there. No card is stored."));
+        final AlertDialog d = showThemed(themedDialog("Buy").setView(wrap(box))
+                .setPositiveButton("Cancel", null)
+                .setNegativeButton("Do it", (x, y) -> {
+                    String u = url.getText().toString().trim();
+                    if (!u.toLowerCase(Locale.US).startsWith("https://") && !u.toLowerCase(Locale.US).startsWith("http://")) { toast("Need an https:// page"); return; }
+                    startConnAction(new String[]{"BUY", item.getText().toString().trim(), store.getText().toString().trim(), price.getText().toString().trim(), u}, null, null);
+                }));
+        if (d.getButton(AlertDialog.BUTTON_POSITIVE) != null) d.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus();
+        if (d.getButton(AlertDialog.BUTTON_NEGATIVE) != null) d.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(th.sysText);
+    }
+
+    private void manualDelete() {
+        LinearLayout box = dialogBox();
+        final EditText t = field(box, "What to delete (bot, chat, task, customer, item, order, reminder)", "", false);
+        Button file = goldButton("Delete a file\u2026");
+        file.setAllCaps(false);
+        file.setContentDescription("Pick a file to delete");
+        file.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            try { startActivityForResult(i, REQ_DEL_FILE); } catch (Exception e) { toast("No file picker found"); }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        lp.topMargin = dp(8);
+        box.addView(file, lp);
+        showThemed(themedDialog("Delete").setView(wrap(box)).setPositiveButton("Review", (x, y) -> {
+            try {
+                confirmDanger(new String[]{"DELETE", t.getText().toString().trim(), "", "", "", "", ""}, "Delete", null, null);
+            } catch (Exception e) { toast(e.getMessage()); }
+        }).setNegativeButton("Cancel", null));
+    }
+
+    private void manualDo() {
+        if (conns.list.isEmpty()) { showThemed(themedDialog("Do").setView(dialogText("No connections yet. Add one in Settings, Connections.")).setPositiveButton("Connections\u2026", (x, y) -> showConnections()).setNegativeButton("Cancel", null)); return; }
+        LinearLayout box = dialogBox();
+        label(box, "Connection");
+        final RadioGroup rg = new RadioGroup(this);
+        for (int i = 0; i < conns.list.size(); i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(4000 + i);
+            rb.setText(conns.list.get(i).name + " (" + conns.list.get(i).kindLabel() + ")");
+            rb.setTextColor(th.dialogText);
+            rb.setButtonTintList(ColorStateList.valueOf(c(GOLD)));
+            rg.addView(rb);
+        }
+        rg.check(4000);
+        box.addView(rg);
+        final EditText kv = field(box, "Values (k=v; k=v)", "", false);
+        kv.setSingleLine(false);
+        showThemed(themedDialog("Do").setView(wrap(box)).setPositiveButton("Do it", (x, y) -> {
+            ConnSpec c = conns.list.get(rg.getCheckedRadioButtonId() - 4000);
+            sendConn(c, ConnSpec.kv(kv.getText().toString()), "DO", null, null);
+        }).setNegativeButton("Cancel", null));
+    }
+
+    // ===== Connections UI: templates, paste JSON/curl, editor, Test =====
+
+    private void showConnections() {
+        LinearLayout col = dialogBox();
+        section(col, "Your connections" + (conns.list.isEmpty() ? "" : "  (" + conns.list.size() + ")"));
+        if (conns.list.isEmpty()) col.addView(dialogTextSmall("None yet. Add one from a template, or paste a JSON block or a curl command."));
+        for (final ConnSpec c : new ArrayList<>(conns.list)) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(0, dp(8), 0, dp(8));
+            TextView n = new TextView(this);
+            n.setText(c.name + "  \u00b7  " + c.kindLabel() + ("smtp".equals(c.type) ? "  \u00b7  SMTP" : ""));
+            n.setTextColor(th.dialogText);
+            n.setTextSize(16);
+            n.setTypeface(Typeface.DEFAULT_BOLD);
+            n.setContentDescription(c.name + ", " + c.kindLabel() + ". Double-tap to edit.");
+            n.setOnClickListener(v -> editConn(c, null));
+            row.addView(n);
+            LinearLayout btns = new LinearLayout(this);
+            TextView test = pill("Test", true);
+            test.setContentDescription("Test " + c.name);
+            test.setOnClickListener(v -> testConn(c));
+            btns.addView(test, pillParams());
+            TextView ed = pill("Edit", false);
+            ed.setContentDescription("Edit " + c.name);
+            ed.setOnClickListener(v -> editConn(c, null));
+            btns.addView(ed, pillParams());
+            TextView rm = pill("Remove", false);
+            rm.setContentDescription("Remove " + c.name);
+            rm.setOnClickListener(v -> showThemed(themedDialog("Remove " + c.name + "?").setView(dialogText("This only removes the connection from SourceBots. Secrets stay until you overwrite them."))
+                    .setPositiveButton("Remove", (x, y) -> { conns.list.remove(c); conns.save(); showConnections(); })
+                    .setNegativeButton("Keep", null)));
+            btns.addView(rm, pillParams());
+            row.addView(btns);
+            col.addView(row);
+        }
+        addButton(col, "+ From a template", v -> pickTemplate());
+        addButton(col, "Paste JSON or curl", v -> pasteConn());
+        showThemed(themedDialog("Connections").setView(wrap(col)).setPositiveButton("Close", null));
+    }
+
+    private void pickTemplate() {
+        showThemed(themedDialog("Add from a template").setItems(ConnSpec.TEMPLATE_NAMES, (x, w) -> editConn(ConnSpec.template(w), null)).setNegativeButton("Cancel", null));
+    }
+
+    private void pasteConn() {
+        LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall("Paste a JSON connection (a block starting with { ) or a curl command. Token and Authorization values are turned into secrets and are not kept in plain text."));
+        final EditText t = field(box, "JSON or curl", "", false);
+        t.setSingleLine(false);
+        t.setMinLines(6);
+        t.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        showThemed(themedDialog("Paste a connection").setView(wrap(box)).setPositiveButton("Parse", (x, y) -> {
+            try {
+                ConnSpec.Pasted p = ConnSpec.parsePaste(t.getText().toString());
+                editConn(p.conn, p.secrets);
+            } catch (Exception e) { toast(e.getMessage()); }
+        }).setNegativeButton("Cancel", null));
+    }
+
+    private void editConn(final ConnSpec existing, final Map<String, String> pasted) {
+        final boolean create = !conns.list.contains(existing);
+        final ConnSpec c = existing;
+        LinearLayout box = dialogBox();
+        final EditText name = field(box, "Name", c.name, false);
+        label(box, "Kind");
+        final RadioGroup kinds = new RadioGroup(this);
+        final String[] kindIds = ConnSpec.KINDS, kindLabs = {"Email", "Post", "Buy", "Delete", "Other"};
+        for (int i = 0; i < kindIds.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(5000 + i);
+            rb.setText(kindLabs[i]);
+            rb.setTextColor(th.dialogText);
+            rb.setButtonTintList(ColorStateList.valueOf(c(GOLD)));
+            kinds.addView(rb);
+            if (kindIds[i].equals(c.kind)) kinds.check(5000 + i);
+        }
+        if (kinds.getCheckedRadioButtonId() == -1) kinds.check(5004);
+        box.addView(kinds);
+        final EditText labelF = field(box, "Label (for Other)", c.label, false);
+        label(box, "Type");
+        final RadioGroup types = new RadioGroup(this);
+        RadioButton http = new RadioButton(this); http.setId(5101); http.setText("HTTPS request"); http.setTextColor(th.dialogText); http.setButtonTintList(ColorStateList.valueOf(c(GOLD))); types.addView(http);
+        RadioButton smtp = new RadioButton(this); smtp.setId(5102); smtp.setText("SMTP email"); smtp.setTextColor(th.dialogText); smtp.setButtonTintList(ColorStateList.valueOf(c(GOLD))); types.addView(smtp);
+        types.check("smtp".equals(c.type) ? 5102 : 5101);
+        box.addView(types);
+        box.addView(dialogTextSmall("Buy and Delete always ask you to confirm once. Email, Post and Other run when you ask."));
+        section(box, "SMTP");
+        final EditText host = field(box, "Host", c.host, false);
+        final EditText port = field(box, "Port", String.valueOf(c.port <= 0 ? 465 : c.port), false);
+        port.setInputType(InputType.TYPE_CLASS_NUMBER);
+        label(box, "Security");
+        final RadioGroup sec = new RadioGroup(this);
+        RadioButton ssl = new RadioButton(this); ssl.setId(5201); ssl.setText("SSL (port 465)"); ssl.setTextColor(th.dialogText); ssl.setButtonTintList(ColorStateList.valueOf(c(GOLD))); sec.addView(ssl);
+        RadioButton tls = new RadioButton(this); tls.setId(5202); tls.setText("STARTTLS (port 587)"); tls.setTextColor(th.dialogText); tls.setButtonTintList(ColorStateList.valueOf(c(GOLD))); sec.addView(tls);
+        sec.check("starttls".equals(c.security) ? 5202 : 5201);
+        box.addView(sec);
+        final EditText user = field(box, "Username", c.user, false);
+        final EditText from = field(box, "From address", c.from, false);
+        final EditText secretName = field(box, "Password secret name", c.secret.isEmpty() ? "SMTP_PASSWORD" : c.secret, false);
+        final EditText secretVal = field(box, "App password or SMTP password", "", true);
+        secretVal.setHint(KeyBox.hasSecret(prefs, c.secret) ? "Saved and encrypted. Leave blank to keep it." : "Paste the password here");
+        section(box, "HTTPS");
+        final EditText method = field(box, "Method", c.method, false);
+        final EditText url = field(box, "URL (https:// only)", c.url, false);
+        final EditText headers = field(box, "Headers (one per line, Name: value)", c.headers, false);
+        headers.setSingleLine(false); headers.setMinLines(2);
+        final EditText body = field(box, "Body (use {{name}} for values, {{secret:NAME}} for secrets)", c.body, false);
+        body.setSingleLine(false); body.setMinLines(3);
+        section(box, "Secrets");
+        box.addView(dialogTextSmall("Each {{secret:NAME}} or SMTP password is stored encrypted. It is never shown again, logged, or sent to the brain."));
+        final LinkedHashMap<String, EditText> secretFields = new LinkedHashMap<>();
+        java.util.Set<String> names = new java.util.LinkedHashSet<>(c.secretNames());
+        if (pasted != null) names.addAll(pasted.keySet());
+        for (String n : names) {
+            if (n.equals(c.secret) || n.equals(secretName.getText().toString().trim())) continue;
+            EditText e = field(box, n, "", true);
+            e.setHint(KeyBox.hasSecret(prefs, n) ? "Saved and encrypted. Leave blank to keep it." : "Paste the secret here");
+            if (pasted != null && pasted.get(n) != null && !pasted.get(n).isEmpty()) e.setText(pasted.get(n));
+            secretFields.put(n, e);
+        }
+        if (pasted != null && pasted.containsKey(c.secret) && !pasted.get(c.secret).isEmpty()) secretVal.setText(pasted.get(c.secret));
+        Button test = goldButton("Test");
+        test.setAllCaps(false);
+        test.setContentDescription("Test this connection");
+        test.setOnClickListener(v -> {
+            applyConnFields(c, name, kinds, kindIds, labelF, types, host, port, sec, user, from, secretName, method, url, headers, body);
+            try { saveSecrets(secretName.getText().toString().trim(), secretVal.getText().toString(), secretFields); } catch (Exception e) { toast("Couldn't encrypt a secret"); return; }
+            testConn(c);
+        });
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        tp.topMargin = dp(10);
+        box.addView(test, tp);
+        showThemed(themedDialog(create ? "New connection" : "Edit " + c.name).setView(wrap(box))
+                .setPositiveButton("Save", (x, y) -> {
+                    applyConnFields(c, name, kinds, kindIds, labelF, types, host, port, sec, user, from, secretName, method, url, headers, body);
+                    if (c.name.isEmpty()) { toast("Give it a name"); return; }
+                    try { saveSecrets(c.secret, secretVal.getText().toString(), secretFields); } catch (Exception e) { toast("Couldn't encrypt a secret, so it was not saved"); return; }
+                    if (create) conns.list.add(c);
+                    conns.save();
+                    toast("Saved");
+                }).setNegativeButton("Cancel", null));
+    }
+
+    private void applyConnFields(ConnSpec c, EditText name, RadioGroup kinds, String[] kindIds, EditText labelF, RadioGroup types,
+                                 EditText host, EditText port, RadioGroup sec, EditText user, EditText from, EditText secretName,
+                                 EditText method, EditText url, EditText headers, EditText body) {
+        c.name = name.getText().toString().trim();
+        int k = kinds.getCheckedRadioButtonId();
+        c.kind = k >= 5000 && k - 5000 < kindIds.length ? kindIds[k - 5000] : "other";
+        c.label = labelF.getText().toString().trim();
+        c.type = types.getCheckedRadioButtonId() == 5102 ? "smtp" : "http";
+        c.host = host.getText().toString().trim();
+        try { c.port = Integer.parseInt(port.getText().toString().trim()); } catch (Exception e) { c.port = "starttls".equals(c.security) ? 587 : 465; }
+        c.security = sec.getCheckedRadioButtonId() == 5202 ? "starttls" : "ssl";
+        c.user = user.getText().toString().trim();
+        c.from = from.getText().toString().trim();
+        c.secret = secretName.getText().toString().trim();
+        c.method = method.getText().toString().trim().isEmpty() ? "POST" : method.getText().toString().trim().toUpperCase(Locale.US);
+        c.url = url.getText().toString().trim();
+        c.headers = headers.getText().toString();
+        c.body = body.getText().toString();
+        if (!c.body.isEmpty()) c.bodyType = c.body.trim().startsWith("{") || c.body.trim().startsWith("[") ? "json" : "form";
+        c.policy = "buy".equals(c.kind) || "delete".equals(c.kind) ? "confirm" : "auto";
+    }
+
+    private void saveSecrets(String smtpName, String smtpVal, Map<String, EditText> fields) throws Exception {
+        if (smtpName != null && !smtpName.isEmpty() && smtpVal != null && !smtpVal.trim().isEmpty()) KeyBox.putSecret(prefs, smtpName, smtpVal.trim());
+        for (Map.Entry<String, EditText> e : fields.entrySet()) {
+            String v = e.getValue().getText().toString().trim();
+            if (!v.isEmpty()) KeyBox.putSecret(prefs, e.getKey(), v);
+        }
+    }
+
+    private void testConn(final ConnSpec c) {
+        Map<String, String> p = new LinkedHashMap<>();
+        p.put("to", c.from.isEmpty() ? c.user : c.from);
+        p.put("subject", "SourceBots test");
+        p.put("text", "This is a test from SourceBots on this tablet.");
+        for (String k : c.placeholders()) if (!p.containsKey(k)) p.put(k, "1");
+        final ConnRun.Req r;
+        try { r = conns.build(c, p); }
+        catch (Exception e) { showThemed(themedDialog("Test " + c.name).setView(dialogText(e.getMessage())).setPositiveButton("OK", null)); return; }
+        showThemed(themedDialog("Test " + c.name).setView(wrap(withText("This will be sent:\\n\\n" + r.preview)))
+                .setPositiveButton("Send test", (x, y) -> sendConn(c, p, "TEST", null, null))
+                .setNegativeButton("Cancel", null));
+    }
+
+    // ===== Settings: brain choice. Key typed by her at runtime, encrypted with Android Keystore. =====
+
+    private void showSettings() {
+        LinearLayout box = dialogBox();
+        section(box, "Brain");
+        final RadioGroup rg = new RadioGroup(this);
+        String[] labels = {"No brain yet", "Cloud: OpenRouter-compatible, with your own key", "Sevz core on this tablet (ws://127.0.0.1:8080/ws)"};
+        final String[] ids = {"none", "cloud", "sevz"};
+        for (int i = 0; i < 3; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(2000 + i);
+            rb.setText(labels[i]);
+            rb.setTextColor(th.dialogText);
+            rb.setButtonTintList(ColorStateList.valueOf(c(GOLD)));
+            rg.addView(rb);
+            if (ids[i].equals(Brain.mode(prefs))) rg.check(2000 + i);
+        }
+        box.addView(rg);
+        section(box, "Cloud brain");
+        final EditText base = field(box, "Base URL (OpenAI-compatible)", prefs.getString("baseUrl", Brain.DEFAULT_BASE), false);
+        final EditText model = field(box, "Model", prefs.getString("model", Brain.DEFAULT_MODEL), false);
+        final EditText key = field(box, "Your key", "", true);
+        key.setHint(KeyBox.has(prefs) ? "Saved and encrypted. Leave blank to keep it." : "Paste your key here");
+        box.addView(dialogTextSmall("Your key is encrypted with Android Keystore on this tablet and only sent to the Base URL above. SourceBots ships with no key."));
+        if (KeyBox.has(prefs)) {
+            Button rm = goldButton("Remove saved key");
+            rm.setAllCaps(false);
+            rm.setOnClickListener(v -> { KeyBox.clear(prefs); toast("Key removed"); key.setHint("Paste your key here"); v.setVisibility(View.GONE); show(screen); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+            lp.topMargin = dp(6);
+            box.addView(rm, lp);
+        }
+        section(box, "App lock");
+        box.addView(dialogTextSmall("SourceBots asks for your code when it opens and after 30 seconds in the background."));
+        Button cc = goldButton("Change code");
+        cc.setAllCaps(false);
+        cc.setContentDescription("Change the app lock code. Asks for the current code first.");
+        cc.setOnClickListener(v -> {
+            for (AlertDialog d : new ArrayList<>(dialogs)) d.dismiss();
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+            lock.setVisibility(View.VISIBLE);
+            lock.bringToFront();
+            locked = true;
+            lock.changeCode(() -> { hideLock(); toast("Done"); });
+        });
+        LinearLayout.LayoutParams ccp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        ccp.topMargin = dp(6);
+        box.addView(cc, ccp);
+        section(box, "Connections");
+        box.addView(dialogTextSmall("How SourceBots itself sends email, posts, buys, deletes or calls an API. Secrets are encrypted with Android Keystore. The brain only sees names, not passwords or URLs."));
+        Button cx = goldButton("Connections…");
+        cx.setAllCaps(false);
+        cx.setContentDescription("Open Connections. Add, edit, test or remove how SourceBots emails, posts, buys or deletes.");
+        cx.setOnClickListener(v -> { for (AlertDialog d : new ArrayList<>(dialogs)) d.dismiss(); showConnections(); });
+        LinearLayout.LayoutParams cxp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        cxp.topMargin = dp(6);
+        box.addView(cx, cxp);
+        Button logb = goldButton("Activity log");
+        logb.setAllCaps(false);
+        logb.setContentDescription("Activity log of every connection that ran");
+        logb.setOnClickListener(v -> showActivity());
+        LinearLayout.LayoutParams lpLog = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        lpLog.topMargin = dp(6);
+        box.addView(logb, lpLog);
+        section(box, "Sevz core");
+        box.addView(dialogTextSmall("Uses Sev's brain running in Termux on this tablet. Start it with jarvis-start first. Sev answers with his own memory; the bot's name and instructions go in front of each message. Only the newest message is sent."));
+        section(box, "What bots can do");
+        box.addView(dialogTextSmall("Bots can email, post, buy and delete for you, but Buy and Delete wait until you tap to confirm. Email, Post and Do run when you ask. Never claimed done until the app says so."));
+        section(box, "Not yet");
+        box.addView(dialogTextSmall(NOT_YET));
+        showThemed(themedDialog("Settings").setView(wrap(box)).setPositiveButton("Save", (x, y) -> {
+            int sel = rg.getCheckedRadioButtonId();
+            String b = base.getText().toString().trim();
+            if (!b.isEmpty() && !b.startsWith("https://")) { toast("Base URL must start with https:// (not saved)"); return; }
+            String m = model.getText().toString().trim();
+            prefs.edit().putString("brain", sel >= 2000 ? ids[sel - 2000] : "none")
+                    .putString("baseUrl", b.isEmpty() ? Brain.DEFAULT_BASE : b)
+                    .putString("model", m.isEmpty() ? Brain.DEFAULT_MODEL : m).apply();
+            String k = key.getText().toString().trim();
+            if (!k.isEmpty()) try { KeyBox.put(prefs, k); } catch (Exception e) { toast("Couldn't encrypt the key, so it was not saved"); }
+            show(screen);
+            toast("Settings saved");
+        }).setNegativeButton("Cancel", null));
+    }
+
+    private void showOverflow(View anchor) {
+        PopupMenu pm = new PopupMenu(this, anchor);
+        pm.getMenu().add(0, 10, 0, "Email…");
+        pm.getMenu().add(0, 11, 0, "Post…");
+        pm.getMenu().add(0, 12, 0, "Buy…");
+        pm.getMenu().add(0, 13, 0, "Delete…");
+        pm.getMenu().add(0, 14, 0, "Do…");
+        pm.getMenu().add(0, 15, 0, "Activity log");
+        pm.getMenu().add(0, 16, 0, "Connections…");
+        pm.getMenu().add(0, 20, 0, "Updates (SourceBots, GSAI, Sevz)\u2026");
+        pm.getMenu().add(0, 27, 0, "GSAI and Sevz knowledge\u2026");
+        pm.getMenu().add(0, 21, 0, "Google Drive\u2026");
+        pm.getMenu().add(0, 22, 0, "Gmail\u2026");
+        pm.getMenu().add(0, 23, 0, "Termux\u2026");
+        pm.getMenu().add(0, 26, 0, "Picture \u2192 video clip\u2026");
+        pm.getMenu().add(0, 25, 0, "Today's report");
+        pm.getMenu().add(0, 24, 0, "Permissions\u2026");
+        pm.getMenu().add(0, 1, 0, "What works and what's not yet");
+        pm.getMenu().add(0, 2, 0, "About SourceBots");
+        pm.setOnMenuItemClickListener(it -> {
+            int id = it.getItemId();
+            if (id == 10) manualEmail();
+            else if (id == 11) manualPost();
+            else if (id == 12) manualBuy();
+            else if (id == 13) manualDelete();
+            else if (id == 14) manualDo();
+            else if (id == 15) showActivity();
+            else if (id == 16) showConnections();
+            else if (id == 20) showUpdates();
+            else if (id == 21) showDrive();
+            else if (id == 22) showGmail();
+            else if (id == 23) showTermux();
+            else if (id == 24) showPermissions();
+            else if (id == 25) showReport();
+            else if (id == 26) pickClipPictures();
+            else if (id == 27) showKnowledge();
+            else if (id == 1) showThemed(themedDialog("Not yet").setView(wrap(withText(NOT_YET))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.5 (UNTESTED on a device).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            return true;
+        });
+        pm.show();
+    }
+
+    // ===== v0.5: Updates, Drive, Gmail, Termux, Permissions, Report, Clips, Knowledge =====
+
+    private void addBtn(LinearLayout box, String label, View.OnClickListener l) {
+        Button b = goldButton(label);
+        b.setAllCaps(false);
+        b.setContentDescription(label);
+        b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        lp.topMargin = dp(6);
+        box.addView(b, lp);
+    }
+
+    private void closeDialogs() { for (AlertDialog d : new ArrayList<>(dialogs)) d.dismiss(); }
+
+    private void notDone(String m) { showThemed(themedDialog("Not done").setView(dialogText(m == null ? "Unknown error" : m)).setPositiveButton("OK", null)); }
+
+    private static String errText(Exception e) { return e.getMessage() == null ? e.toString() : e.getMessage(); }
+
+    private void showUpdates() {
+        LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall("Download, then tap Install. SourceBots checks the package and its signing key, then Android's own installer asks you to confirm. Nothing installs on its own, and SourceBots never changes its own code while running."));
+        if (!getPackageManager().canRequestPackageInstalls()) box.addView(dialogTextSmall("\u26A0 First allow SourceBots to install apps: Permissions \u2192 Install apps."));
+        for (final UpdateLogic.App a : UpdateLogic.APPS) {
+            section(box, a.label);
+            Installer.Info in = Installer.installed(getPackageManager(), a.pkg);
+            box.addView(dialogTextSmall(a.pkg + "\nInstalled: " + (in == null ? "not installed (or not visible)" : in.versionName + " (" + in.vc + ")")));
+            final EditText id = field(box, "Drive file id or link", prefs.getString("upd:" + a.pkg, a.defaultId), false);
+            final TextView st = dialogTextSmall(Installer.apkFile(this, a.pkg).exists() ? "A downloaded file is ready." : "");
+            box.addView(st);
+            if (Google.connected(prefs)) addBtn(box, "Find newest in my Drive", v -> {
+                st.setText("Searching\u2026");
+                bg.execute(() -> {
+                    try {
+                        Google.F best = null;
+                        for (Google.F f : Google.list(prefs, "root", a.namePrefix)) if (!f.folder && f.name.toLowerCase(Locale.US).endsWith(".apk") && f.name.startsWith(a.namePrefix)) { best = f; break; }
+                        final Google.F b = best;
+                        ui.post(() -> { if (b == null) st.setText("No APK named " + a.namePrefix + "\u2026 found."); else { id.setText(b.id); st.setText("Newest: " + b.label()); } });
+                    } catch (Exception e) { ui.post(() -> st.setText(errText(e))); }
+                });
+            });
+            addBtn(box, "Download", v -> {
+                final String fid = UpdateLogic.driveId(id.getText().toString());
+                if (fid == null) { st.setText("Paste a Drive file id or link first."); return; }
+                prefs.edit().putString("upd:" + a.pkg, fid).apply();
+                st.setText("Downloading\u2026");
+                bg.execute(() -> {
+                    try {
+                        File f = Installer.apkFile(this, a.pkg);
+                        Installer.download(this, prefs, fid, f);
+                        Installer.Info info = Installer.inspect(getPackageManager(), f);
+                        Installer.Info inst = Installer.installed(getPackageManager(), a.pkg);
+                        String why = UpdateLogic.refuse(a, info.pkg, info.cert, info.vc, inst == null ? null : inst.cert, inst == null ? 0 : inst.vc);
+                        if (why != null) f.delete();
+                        conns.log("DOWNLOAD", null, a.label + " " + fid, why == null ? "ready " + info.versionName + " (" + info.vc + ")" : why, why == null);
+                        ui.post(() -> st.setText(why == null ? "Ready: " + info.versionName + " (" + info.vc + "), signer checked. Tap Install." : why));
+                    } catch (Exception e) { ui.post(() -> st.setText(errText(e))); }
+                });
+            });
+            addBtn(box, "Install", v -> {
+                final File f = Installer.apkFile(this, a.pkg);
+                if (!f.exists()) { st.setText("Download it first."); return; }
+                Installer.Info info = Installer.inspect(getPackageManager(), f);
+                Installer.Info inst = Installer.installed(getPackageManager(), a.pkg);
+                String why = UpdateLogic.refuse(a, info.pkg, info.cert, info.vc, inst == null ? null : inst.cert, inst == null ? 0 : inst.vc);
+                if (why != null) { st.setText(why); return; }
+                if (!getPackageManager().canRequestPackageInstalls()) { openInstallPermission(); return; }
+                showThemed(themedDialog("Install " + a.label + "?").setView(dialogText(info.versionName + " (" + info.vc + ")\n\nAndroid's installer opens next and asks you again." + (a.pkg.equals(getPackageName()) ? "\n\nSourceBots closes while it updates itself. Your bots, chats and settings stay." : "")))
+                        .setPositiveButton("Cancel", null)
+                        .setNegativeButton("Install", (x, y) -> {
+                            try { Installer.install(this, f, a.pkg); conns.log("INSTALL", null, a.label, "handed to Android installer", true); st.setText("Handed to Android's installer."); }
+                            catch (Exception e) { notDone(errText(e)); }
+                        }));
+            });
+        }
+        showThemed(themedDialog("Updates").setView(wrap(box)).setPositiveButton("Close", null));
+    }
+
+    private void openInstallPermission() {
+        try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); }
+        catch (Exception e) { toast("Open Settings \u2192 Apps \u2192 SourceBots \u2192 Install unknown apps"); }
+    }
+
+    private Google.Flow gFlow;
+
+    private void showDrive() {
+        LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall(Google.connected(prefs) ? "Connected." : "Not connected. Make a Google Cloud OAuth client of type Desktop app, paste its client ID here, then tap Connect."));
+        final EditText cid = field(box, "Google OAuth client ID", Google.clientId(prefs), false);
+        final EditText cs = field(box, "Client secret (only if Google shows one; optional)", "", true);
+        cs.setHint(KeyBox.hasSecret(prefs, Google.S_CSECRET) ? "Saved. Leave blank to keep it." : "optional");
+        final TextView st = dialogTextSmall("");
+        box.addView(st);
+        Runnable saveFields = () -> {
+            prefs.edit().putString("gClientId", cid.getText().toString().trim()).apply();
+            String s = cs.getText().toString().trim();
+            if (!s.isEmpty()) try { KeyBox.putSecret(prefs, Google.S_CSECRET, s); } catch (Exception e) { toast("Couldn't encrypt the client secret"); }
+        };
+        addBtn(box, "Connect", v -> {
+            saveFields.run();
+            try {
+                if (gFlow != null) gFlow.cancel();
+                final Google.Flow fl = new Google.Flow(Google.clientId(prefs));
+                gFlow = fl;
+                st.setText("Sign in with Google in the browser, then come back here.");
+                bg.execute(() -> {
+                    try { fl.finish(prefs); conns.log("DRIVE", null, "connect", "connected", true); ui.post(() -> { st.setText("Connected."); toast("Google Drive connected"); }); }
+                    catch (Exception e) { ui.post(() -> st.setText(errText(e))); }
+                });
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fl.url)));
+            } catch (Exception e) { st.setText(errText(e)); }
+        });
+        if (Google.connected(prefs)) {
+            addBtn(box, "My Drive files", v -> { saveFields.run(); browseDrive("root", "My Drive"); });
+            addBtn(box, "Upload a file to My Drive", v -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try { startActivityForResult(i, REQ_DRIVE_UP); } catch (Exception e) { toast("No file picker found"); }
+            });
+            addBtn(box, "Disconnect", v -> { Google.disconnect(prefs); st.setText("Disconnected."); });
+        }
+        showThemed(themedDialog("Google Drive").setView(wrap(box)).setPositiveButton("Save", (x, y) -> saveFields.run()).setNegativeButton("Close", null));
+    }
+
+    private void browseDrive(final String folder, final String title) {
+        final LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall("Loading\u2026"));
+        showThemed(themedDialog(title).setView(wrap(box)).setPositiveButton("Close", null));
+        bg.execute(() -> {
+            try {
+                final List<Google.F> files = Google.list(prefs, folder, null);
+                ui.post(() -> {
+                    box.removeAllViews();
+                    if (files.isEmpty()) box.addView(dialogTextSmall("Empty."));
+                    for (final Google.F f : files) addBtn(box, f.label(), v -> {
+                        if (f.folder) { browseDrive(f.id, f.name); return; }
+                        showThemed(themedDialog(f.name).setView(dialogText("Save a copy to Download/SourceBots on this tablet?"))
+                                .setPositiveButton("Download", (x, y) -> bg.execute(() -> {
+                                    try {
+                                        File d = new File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "SourceBots");
+                                        File tmp = new File(getCacheDir(), "dl.tmp");
+                                        Google.download(prefs, f, tmp);
+                                        String name = f.mime.startsWith("application/vnd.google-apps.") ? f.name + ".pdf" : f.name;
+                                        saveToDownloads(tmp, name);
+                                        conns.log("DRIVE", null, "download " + f.name, "saved to Download/SourceBots", true);
+                                        ui.post(() -> toast("Saved to Download/SourceBots"));
+                                    } catch (Exception e) { ui.post(() -> notDone(errText(e))); }
+                                })).setNegativeButton("Cancel", null));
+                    });
+                });
+            } catch (Exception e) { ui.post(() -> { box.removeAllViews(); box.addView(dialogTextSmall(errText(e))); }); }
+        });
+    }
+
+    private void saveToDownloads(File src, String name) throws Exception {
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/SourceBots/");
+        Uri u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        if (u == null) throw new Exception("Android didn't let me save to Download.");
+        try (java.io.OutputStream o = getContentResolver().openOutputStream(u); InputStream in = new java.io.FileInputStream(src)) { Installer.copy(in, o); }
+        src.delete();
+    }
+
+    private void uploadToDrive(final Uri uri) {
+        String name = "file";
+        try (android.database.Cursor c = getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) { if (c != null && c.moveToFirst()) name = c.getString(0); } catch (Exception ignored) {}
+        final String fname = name;
+        showThemed(themedDialog("Upload to My Drive?").setView(dialogText(fname + "\n\nIt stays private in your Drive; SourceBots never shares a link."))
+                .setPositiveButton("Upload", (x, y) -> bg.execute(() -> {
+                    try (InputStream in = getContentResolver().openInputStream(uri)) {
+                        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); Installer.copy(in, b);
+                        String mime = getContentResolver().getType(uri);
+                        String id = Google.upload(prefs, "root", fname, mime == null ? "application/octet-stream" : mime, b.toByteArray(), null);
+                        conns.log("DRIVE", null, "upload " + fname, "uploaded, id " + id, true);
+                        ui.post(() -> toast("Uploaded"));
+                    } catch (Exception e) { conns.log("DRIVE", null, "upload " + fname, errText(e), false); ui.post(() -> notDone(errText(e))); }
+                })).setNegativeButton("Cancel", null));
+    }
+
+    static final String S_GMAIL = "GMAIL_APP_PASSWORD";
+
+    private void showGmail() {
+        LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall("Gmail with an app password (myaccount.google.com/apppasswords, needs 2-Step Verification). The password is encrypted with Android Keystore on this tablet. Every email asks you to confirm before it is sent."));
+        final EditText user = field(box, "Gmail address", prefs.getString("gmailUser", ""), false);
+        final EditText pass = field(box, "App password", "", true);
+        pass.setHint(KeyBox.hasSecret(prefs, S_GMAIL) ? "Saved. Leave blank to keep it." : "16 letters");
+        Runnable save = () -> {
+            prefs.edit().putString("gmailUser", user.getText().toString().trim()).apply();
+            String p = pass.getText().toString().replace(" ", "").trim();
+            if (!p.isEmpty()) try { KeyBox.putSecret(prefs, S_GMAIL, p); pass.setText(""); } catch (Exception e) { toast("Couldn't encrypt the password"); }
+        };
+        addBtn(box, "Inbox", v -> { save.run(); gmailInbox(); });
+        addBtn(box, "Write an email", v -> { save.run(); gmailCompose("", "", ""); });
+        if (KeyBox.hasSecret(prefs, S_GMAIL)) addBtn(box, "Remove saved app password", v -> { KeyBox.removeSecret(prefs, S_GMAIL); toast("Removed"); });
+        showThemed(themedDialog("Gmail").setView(wrap(box)).setPositiveButton("Save", (x, y) -> save.run()).setNegativeButton("Close", null));
+    }
+
+    private String[] gmailCreds() throws Exception {
+        String u = prefs.getString("gmailUser", ""), p = KeyBox.getSecret(prefs, S_GMAIL);
+        if (u.isEmpty() || p == null) throw new Exception("Add your Gmail address and app password in Gmail first.");
+        return new String[]{u, p};
+    }
+
+    private void gmailInbox() {
+        final LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall("Loading the newest 25\u2026"));
+        showThemed(themedDialog("Inbox").setView(wrap(box)).setPositiveButton("Close", null));
+        bg.execute(() -> {
+            try {
+                final String[] cr = gmailCreds();
+                final List<Imap.Mail> list = Imap.recent(cr[0], cr[1], 25);
+                ui.post(() -> {
+                    box.removeAllViews();
+                    if (list.isEmpty()) box.addView(dialogTextSmall("Inbox is empty."));
+                    for (final Imap.Mail m : list) addBtn(box, m.from + " \u00b7 " + m.subject, v -> bg.execute(() -> {
+                        try {
+                            final String body = Imap.body(cr[0], cr[1], m.seq);
+                            ui.post(() -> showThemed(themedDialog(m.subject).setView(wrap(withText("From: " + m.from + "\n" + m.date + "\n\n" + body)))
+                                    .setPositiveButton("Reply", (x, y) -> gmailCompose(m.from.replaceAll(".*<([^>]+)>.*", "$1"), m.subject.startsWith("Re:") ? m.subject : "Re: " + m.subject, ""))
+                                    .setNegativeButton("Close", null)));
+                        } catch (Exception e) { ui.post(() -> notDone(errText(e))); }
+                    }));
+                });
+            } catch (Exception e) { ui.post(() -> { box.removeAllViews(); box.addView(dialogTextSmall(errText(e))); }); }
+        });
+    }
+
+    private void gmailCompose(String toV, String subV, String bodyV) {
+        LinearLayout box = dialogBox();
+        final EditText to = field(box, "To", toV, false);
+        final EditText sub = field(box, "Subject", subV, false);
+        final EditText body = field(box, "Message", bodyV, false);
+        body.setSingleLine(false); body.setMinLines(4);
+        showThemed(themedDialog("Write an email").setView(wrap(box)).setPositiveButton("Review", (x, y) -> {
+            final String t = to.getText().toString().trim(), s = sub.getText().toString().trim(), b = body.getText().toString();
+            showThemed(themedDialog("Send this email?").setView(wrap(withText("To: " + t + "\nSubject: " + s + "\n\n" + b)))
+                    .setPositiveButton("Cancel", null)
+                    .setNegativeButton("Send", (x2, y2) -> bg.execute(() -> {
+                        try {
+                            String[] cr = gmailCreds();
+                            String r = Smtp.send("smtp.gmail.com", 465, true, cr[0], cr[1], cr[0], t, s, b);
+                            conns.log("EMAIL", null, "Gmail to " + t + ": " + s, r, true);
+                            ui.post(() -> toast("Sent"));
+                        } catch (Exception e) { conns.log("EMAIL", null, "Gmail to " + t + ": " + s, errText(e), false); ui.post(() -> notDone(errText(e))); }
+                    })));
+        }).setNegativeButton("Cancel", null));
+    }
+
+    private void showTermux() {
+        LinearLayout box = dialogBox();
+        boolean has = false;
+        try { getPackageManager().getPackageInfo(UpdateLogic.TERMUX_PKG, 0); has = true; } catch (Exception ignored) {}
+        box.addView(dialogTextSmall(has ? "Runs one command in Termux after you confirm. The result shows below when Termux finishes." : "Termux isn't installed (or not visible)."));
+        if (checkSelfPermission(UpdateLogic.TERMUX_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            box.addView(dialogTextSmall("\u26A0 Allow 'Run commands in Termux' in Permissions first, and run the one-time Termux line shown there."));
+        for (final String[] pr : UpdateLogic.PRESETS) addBtn(box, pr[0], v -> confirmTermux(pr[1]));
+        final EditText custom = field(box, "Other command (one line)", "", false);
+        addBtn(box, "Run this line", v -> confirmTermux(custom.getText().toString()));
+        section(box, "Last result");
+        box.addView(dialogTextSmall(prefs.getString("termuxLast", "Nothing yet.")));
+        showThemed(themedDialog("Termux").setView(wrap(box)).setPositiveButton("Close", null));
+    }
+
+    private void confirmTermux(final String cmd) {
+        final String[] args = UpdateLogic.termuxArgs(cmd);
+        if (args == null) { toast("Type one line"); return; }
+        showThemed(themedDialog("Run in Termux?").setView(dialogText(args[1])).setPositiveButton("Cancel", null).setNegativeButton("Run", (x, y) -> {
+            try {
+                Intent i = new Intent(UpdateLogic.TERMUX_ACTION).setClassName(UpdateLogic.TERMUX_PKG, UpdateLogic.TERMUX_SERVICE)
+                        .putExtra("com.termux.RUN_COMMAND_PATH", UpdateLogic.TERMUX_BASH)
+                        .putExtra("com.termux.RUN_COMMAND_ARGUMENTS", args)
+                        .putExtra("com.termux.RUN_COMMAND_WORKDIR", UpdateLogic.TERMUX_HOME)
+                        .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
+                Intent res = new Intent(this, TermuxResultReceiver.class).putExtra("cmd", args[1]);
+                android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(this, (int) (System.currentTimeMillis() & 0xFFFFFF), res, android.app.PendingIntent.FLAG_MUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+                i.putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pi);
+                startService(i);
+                toast("Sent to Termux");
+            } catch (Exception e) { conns.log("TERMUX", null, args[1], errText(e), false); notDone(errText(e) + "\n\nCheck Permissions \u2192 Termux and the one-time Termux line."); }
+        }));
+    }
+
+    private void showPermissions() {
+        LinearLayout box = dialogBox();
+        android.content.pm.PackageManager pm = getPackageManager();
+        boolean notif = android.os.Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        boolean inst = pm.canRequestPackageInstalls();
+        boolean tmx = checkSelfPermission(UpdateLogic.TERMUX_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        section(box, "Notifications " + (notif ? "\u2713" : "\u2717"));
+        box.addView(dialogTextSmall("Reminders and the daily report."));
+        if (!notif) addBtn(box, "Allow notifications", v -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7));
+        section(box, "Install apps " + (inst ? "\u2713" : "\u2717"));
+        box.addView(dialogTextSmall("Lets SourceBots hand an update to Android's installer when you tap Install."));
+        if (!inst) addBtn(box, "Open setting", v -> openInstallPermission());
+        section(box, "Run commands in Termux " + (tmx ? "\u2713" : "\u2717"));
+        box.addView(dialogTextSmall("Also needs this one-time line in Termux (copy it, paste it in Termux yourself):\n" + UpdateLogic.TERMUX_SETUP_LINE));
+        if (!tmx) addBtn(box, "Allow", v -> requestPermissions(new String[]{UpdateLogic.TERMUX_PERMISSION}, 8));
+        addBtn(box, "Copy the Termux line", v -> copy(UpdateLogic.TERMUX_SETUP_LINE));
+        section(box, "Google Drive " + (Google.connected(prefs) ? "\u2713" : "\u2717"));
+        addBtn(box, "Google Drive\u2026", v -> showDrive());
+        section(box, "Gmail " + (KeyBox.hasSecret(prefs, S_GMAIL) ? "\u2713" : "\u2717"));
+        addBtn(box, "Gmail\u2026", v -> showGmail());
+        section(box, "App settings");
+        addBtn(box, "Open Android settings for SourceBots", v -> {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { toast("Couldn't open settings"); }
+        });
+        showThemed(themedDialog("Permissions").setView(wrap(box)).setPositiveButton("Close", null));
+    }
+
+    private void showReport() {
+        LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall(ConnRun.todayReport(getFilesDir(), true)));
+        final boolean on = prefs.getBoolean("dailyReport", true);
+        box.addView(dialogTextSmall("\nDaily report notification at 9 PM: " + (on ? "on" : "off") + ". It only counts what this tablet logged; nothing is sent anywhere."));
+        addBtn(box, on ? "Turn daily report off" : "Turn daily report on", v -> { prefs.edit().putBoolean("dailyReport", !on).apply(); ReminderReceiver.scheduleDaily(this); toast(on ? "Off" : "On"); closeDialogs(); });
+        showThemed(themedDialog("Today's report").setView(wrap(box)).setPositiveButton("Close", null));
+    }
+
+    private void pickClipPictures() {
+        showThemed(themedDialog("Picture \u2192 video clip").setView(dialogText("Pick 1 to 3 pictures. SourceBots makes an 8-second 1024\u00d71024 clip on this tablet: slow zoom and pan with crossfades. Free, no internet. It is not true AI video. Saved to Movies/SourceBots."))
+                .setPositiveButton("Pick pictures", (x, y) -> {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    try { startActivityForResult(i, REQ_CLIP_PICS); } catch (Exception e) { toast("No picture picker found"); }
+                }).setNegativeButton("Cancel", null));
+    }
+
+    private void makeClip(final List<Uri> uris) {
+        final TextView st = dialogText("Making the clip\u2026");
+        final AlertDialog d = showThemed(themedDialog("Clip").setView(st).setPositiveButton("Hide", null));
+        bg.execute(() -> {
+            try {
+                List<Bitmap> pics = new ArrayList<>();
+                for (Uri u : uris) {
+                    if (pics.size() >= ClipMaker.PICTURES) break;
+                    try (InputStream in = getContentResolver().openInputStream(u)) {
+                        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); Installer.copy(in, b);
+                        Bitmap bm = ClipMaker.square(b.toByteArray());
+                        if (bm != null) pics.add(bm);
+                    }
+                }
+                if (pics.isEmpty()) throw new Exception("Couldn't read those pictures.");
+                File out = new File(getCacheDir(), ClipMaker.clipName());
+                ClipMaker.render(pics, out, (done, total) -> { if (done % 15 == 0) ui.post(() -> st.setText("Making the clip\u2026 " + (100 * done / total) + "%")); });
+                final Uri saved = ClipMaker.saveToMovies(this, out);
+                out.delete();
+                conns.log("CLIP", null, pics.size() + " picture(s)", "saved to Movies/SourceBots", true);
+                ui.post(() -> {
+                    d.dismiss();
+                    showThemed(themedDialog("Clip ready").setView(dialogText("Saved to Movies/SourceBots (" + ClipMaker.KIND + ")."))
+                            .setPositiveButton("Play", (x, y) -> open(new Intent(Intent.ACTION_VIEW).setDataAndType(saved, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "video player"))
+                            .setNeutralButton("Share", (x, y) -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, saved).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share clip")))
+                            .setNegativeButton("Close", null));
+                });
+            } catch (Exception e) { conns.log("CLIP", null, "clip", errText(e), false); ui.post(() -> { d.dismiss(); notDone(errText(e)); }); }
+        });
+    }
+
+    private void showKnowledge() {
+        LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall("Everything SourceBots needs to manage Great Source AI and Sevz: where the source is, how to build and sign, Drive links and notes. No passwords or keys are in here. The two apps stay separate."));
+        try {
+            String[] files = getAssets().list("knowledge");
+            java.util.Arrays.sort(files);
+            for (final String f : files) addBtn(box, f, v -> {
+                try (InputStream in = getAssets().open("knowledge/" + f)) {
+                    java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); Installer.copy(in, b);
+                    final String text = b.toString("UTF-8");
+                    showThemed(themedDialog(f).setView(wrap(withText(text))).setPositiveButton("Close", null).setNeutralButton("Copy", (x, y) -> copy(text)));
+                } catch (Exception e) { notDone(errText(e)); }
+            });
+        } catch (Exception e) { box.addView(dialogTextSmall(errText(e))); }
+        addBtn(box, "Updates for GSAI, Sevz and SourceBots\u2026", v -> showUpdates());
+        showThemed(themedDialog("GSAI and Sevz").setView(wrap(box)).setPositiveButton("Close", null));
+    }
+
+    private void toggleTheme() {
+        if (workingBot != null) { toast("Switch after the bot finishes"); return; }
+        prefs.edit().putString("theme", th.night ? "light" : "night").apply();
+        sSkipLockOnce = true;
+        recreate();
+    }
+
+    // ===== Voice, speech, copy, share (outward steps are always her own tap) =====
+
+    private void startVoice() {
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        try { startActivityForResult(i, REQ_VOICE); } catch (Exception e) { toast("No voice input found on this device"); }
+    }
+
+    private void speak(final String text) {
+        if (tts == null) tts = new TextToSpeech(this, st -> { if (st == TextToSpeech.SUCCESS) { tts.setLanguage(Locale.getDefault()); tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sb"); } else toast("Speech isn't available"); });
+        else tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sb");
+    }
+
+    private void copy(String s) {
+        ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("SourceBots", s));
+        toast("Copied");
+    }
+
+    private void share(String s) {
+        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s);
+        startActivity(Intent.createChooser(i, "Share"));
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null) return;
+        if (req == REQ_PHOTO && data.getData() != null) savePhoto(data.getData());
+        if (req == REQ_DEL_FILE && data.getData() != null) finishDeleteFile(data.getData());
+        if (req == REQ_DRIVE_UP && data.getData() != null) uploadToDrive(data.getData());
+        if (req == REQ_CLIP_PICS) {
+            List<Uri> us = new ArrayList<>();
+            if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) us.add(data.getClipData().getItemAt(i).getUri());
+            else if (data.getData() != null) us.add(data.getData());
+            if (!us.isEmpty()) makeClip(us);
+        }
+        if (req == REQ_VOICE) {
+            ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (r != null && !r.isEmpty()) { input.setText(r.get(0)); input.setSelection(input.getText().length()); }
+        }
+    }
+
+    // ===== Great Source AI styling helpers (same values as GSAI) =====
+
+    private ImageButton barButton(int icon, String desc, View.OnClickListener l) {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(icon);
+        b.setBackgroundColor(Color.TRANSPARENT);
+        b.setColorFilter(th.icon);
+        b.setContentDescription(desc);
+        b.setOnClickListener(l);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(44)));
+        return b;
+    }
+
+    private LinearLayout.LayoutParams pillParams() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+        p.leftMargin = dp(4);
+        return p;
+    }
+
+    private TextView pill(String label, boolean active) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(13);
+        t.setSingleLine(true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(10), 0, dp(10), 0);
+        t.setTextColor(active ? Color.BLACK : (th.night ? c("#F3E2B3") : th.fieldText));
+        t.setBackground(active ? goldFill() : rounded(th.night ? c("#99000000") : c("#FFFFFDF8"), th.fieldStroke, 15));
+        return t;
+    }
+
+    private View hexagramView() {
+        View v = new View(this);
+        v.setBackground(new Sacred.Art(Sacred.Kind.HEXAGRAM, 0.95f, Sacred.Place.CENTER, 0.9f, dens, 1.2f, th.night ? 0xD4AF37 : 0xA8842A));
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(13), dp(13)));
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
+    }
+
+    private TextView goldText(String text, Typeface tf, float sizeSp) {
+        final TextView t = new TextView(this);
+        t.setText(text);
+        t.setTypeface(tf);
+        t.setTextSize(sizeSp);
+        t.setTextColor(c(GOLD));
+        t.setSingleLine(true);
+        t.setShadowLayer(th.night ? 12f : 8f, 0f, 0f, th.night ? Color.argb(190, 212, 175, 55) : Color.argb(150, 230, 196, 106));
+        t.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> {
+            int h = b - tp;
+            if (h <= 0) return;
+            t.getPaint().setShader(new LinearGradient(0, t.getPaddingTop(), 0, h - t.getPaddingBottom(), th.logo, new float[]{0f, 0.3f, 0.65f, 1f}, Shader.TileMode.CLAMP));
+            t.invalidate();
+        });
+        return t;
+    }
+
+    /** Logo: "Source" in Italianno script + "Bots" in Cormorant SC, as GSAI's "Great Source" + "AI". */
+    private LinearLayout logoView(float sizeSp) {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        TextView a = goldText("Source", script, sizeSp);
+        a.setPadding(dp(4), 0, dp(3), 0);
+        TextView b = goldText("Bots", serifSC, sizeSp * 0.6f);
+        b.setLetterSpacing(0.06f);
+        b.setPadding(dp(1), dp(3), dp(4), 0);
+        l.addView(a);
+        l.addView(b);
+        l.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        return l;
+    }
+
+    private GradientDrawable goldFill() {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{c("#F3D27A"), c(GOLD), c("#B8902E")});
+        g.setCornerRadius(dp(12));
+        g.setStroke(dp(1), th.night ? c("#FFE9A8") : c("#A8842A"));
+        return g;
+    }
+
+    private Button goldButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextColor(Color.BLACK);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        b.setMinWidth(dp(64));
+        b.setMinimumWidth(dp(64));
+        b.setPadding(dp(14), 0, dp(14), 0);
+        b.setBackground(goldFill());
+        return b;
+    }
+
+    private GradientDrawable rounded(int fill, int stroke, float radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(dp(radiusDp));
+        g.setStroke(dp(1), stroke);
+        return g;
+    }
+
+    private GradientDrawable bubbleBg(boolean assistant) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, assistant ? new int[]{th.asstA, th.asstB} : new int[]{th.userA, th.userB});
+        g.setCornerRadius(dp(16));
+        g.setStroke(Math.max(1, (int) ((assistant ? 1f : th.userStrokeDp) * dens)), assistant ? th.asstStroke : th.userStroke);
+        return g;
+    }
+
+    private LinearLayout.LayoutParams rowParams(boolean right) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        lp.gravity = right ? Gravity.END : Gravity.START;
+        if (right) lp.leftMargin = dp(48); else lp.rightMargin = dp(24);
+        return lp;
+    }
+
+    private TextView metaText(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(11);
+        t.setTextColor(th.meta);
+        return t;
+    }
+
+    private TextView metaLink(String s, String desc, View.OnClickListener l) {
+        TextView t = metaText(s);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(dp(10), dp(6), dp(6), dp(6));
+        t.setContentDescription(desc);
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    private AlertDialog.Builder themedDialog(String titleText) {
+        TextView t = new TextView(this);
+        t.setText(titleText);
+        t.setTextColor(th.dialogAccent);
+        t.setTextSize(20);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(dp(20), dp(16), dp(20), dp(4));
+        int style = th.night ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert;
+        return new AlertDialog.Builder(this, style).setCustomTitle(t);
+    }
+
+    private AlertDialog showThemed(AlertDialog.Builder b) {
+        final AlertDialog d = b.create();
+        dialogs.add(d);
+        d.setOnDismissListener(x -> dialogs.remove(d));
+        d.setOnShowListener(x -> {
+            if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(rounded(th.dialogBg, c(GOLD), 14));
+            for (int w : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
+                Button btn = d.getButton(w);
+                if (btn != null) btn.setTextColor(th.dialogAccent);
+            }
+        });
+        d.show();
+        return d;
+    }
+
+    private LinearLayout dialogBox() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), 0, dp(20), dp(8));
+        return box;
+    }
+
+    private ScrollView wrap(View v) { ScrollView s = new ScrollView(this); s.addView(v); return s; }
+
+    private LinearLayout withText(String s) { LinearLayout b = dialogBox(); b.addView(dialogTextSmall(s)); return b; }
+
+    private TextView dialogText(String s) {
+        TextView m = new TextView(this);
+        m.setText(s);
+        m.setTextColor(th.dialogText);
+        m.setTextSize(15);
+        m.setPadding(dp(20), dp(8), dp(20), dp(8));
+        return m;
+    }
+
+    private TextView dialogTextSmall(String s) {
+        TextView m = new TextView(this);
+        m.setText(s);
+        m.setTextColor(th.dialogText);
+        m.setTextSize(14);
+        m.setPadding(0, dp(6), 0, dp(2));
+        return m;
+    }
+
+    private TextView label(LinearLayout parent, String s) {
+        TextView l = new TextView(this);
+        l.setText(s);
+        l.setTextColor(th.dialogAccent);
+        l.setPadding(0, dp(10), 0, 0);
+        parent.addView(l);
+        return l;
+    }
+
+    private EditText field(LinearLayout parent, String label, String value, boolean password) {
+        label(parent, label);
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setTextColor(th.dialogText);
+        e.setHintTextColor(th.night ? c("#B0B0B0") : th.hint);
+        e.setBackgroundTintList(ColorStateList.valueOf(c(GOLD)));
+        e.setSingleLine(true);
+        e.setContentDescription(label);
+        if (password) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        parent.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return e;
+    }
+
+    private TextView section(LinearLayout parent, String title) {
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(th.dialogAccent);
+        t.setTypeface(serifSC);
+        t.setTextSize(19);
+        t.setPadding(0, dp(18), 0, dp(2));
+        t.setAccessibilityHeading(true);
+        parent.addView(t);
+        View line = new View(this);
+        line.setBackgroundColor(Color.argb(110, 212, 175, 55));
+        parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        return t;
+    }
+
+    private void haptic(View v) { if (v != null) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); }
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    private void scrollDown() { if (scroll != null) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN)); }
+    private static String clip(String s, int n) { return s.length() > n ? s.substring(0, n - 1) + "\u2026" : s; }
+    private static String join(List<String> l) { StringBuilder b = new StringBuilder(); for (String s : l) { if (b.length() > 0) b.append('\n'); b.append(s); } return b.toString(); }
+}

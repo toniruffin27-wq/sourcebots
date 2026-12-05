@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.sourcebots.app'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.sourcebots.app'
+        minSdk 29
+        targetSdk 34
+        versionCode 7
+        versionName '0.5'
+        buildConfigField 'boolean', 'TEST_HOOKS', project.hasProperty('testHooks') ? 'true' : 'false'
+    }
+    signingConfigs {
+        sb {
+            // CI: keystore + passwords come from GitHub secrets (env). Local: optional gitignored signing.properties. Nothing secret is in git.
+            def sp = new Properties(); def spf = rootProject.file('signing.properties'); if (spf.exists()) spf.withInputStream { sp.load(it) }
+            def ksPath = System.getenv('SIGNING_KEYSTORE') ?: sp['storeFile'] ?: "${System.getProperty('user.home')}/sourcebots.jks"
+            storeFile file(ksPath)
+            storePassword System.getenv('SIGNING_STORE_PASSWORD') ?: sp['storePassword']
+            keyAlias System.getenv('SIGNING_KEY_ALIAS') ?: sp['keyAlias'] ?: 'sourcebots'
+            keyPassword System.getenv('SIGNING_KEY_PASSWORD') ?: sp['keyPassword'] ?: System.getenv('SIGNING_STORE_PASSWORD') ?: sp['storePassword']
+        }
+    }
+    buildFeatures { buildConfig true }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.sb } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
