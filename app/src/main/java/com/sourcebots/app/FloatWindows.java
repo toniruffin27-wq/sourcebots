@@ -77,8 +77,12 @@ final class FloatWindows {
     }
 
     /** The app locked or unlocked: windows hide under the lock and come back after the code. */
+    /** v0.7.8: things to stop the moment the app locks (the Rundown's speech). */
+    final List<Runnable> onLock = new ArrayList<>();
+
     void setLocked(boolean on) {
         locked = on;
+        if (on) for (Runnable r : new ArrayList<>(onLock)) try { r.run(); } catch (Exception ignored) {}
         layer.setVisibility(on ? View.GONE : View.VISIBLE);
         layer.setImportantForAccessibility(on ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
@@ -154,6 +158,16 @@ final class FloatWindows {
         foot.addView(link("Copy", "Copy the notes", v -> a.copy(et.getText().toString())));
         return open("Scratch pad", et, foot, 0.5f, 0.42f, save);
     }
+
+    /** v0.7.8: a window with its own content and buttons (the Rundown). One of each title stays open. */
+    String openPanel(String title, View content, LinearLayout foot, float wFrac, float hFrac, Runnable onClose) {
+        List<String> same = new ArrayList<>();
+        for (Win w : wins.values()) if (title.equals(w.title)) same.add(w.id);
+        for (String id : same) close(id);
+        return open(title, content, foot, wFrac, hFrac, onClose);
+    }
+
+    boolean isOpen(String id) { return id != null && wins.containsKey(id); }
 
     // ===== Window frame =====
 
@@ -307,14 +321,14 @@ final class FloatWindows {
 
     // ===== Small parts =====
 
-    private LinearLayout footRow() {
+    LinearLayout footRow() {
         LinearLayout r = new LinearLayout(a);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(a.dp(4), 0, 0, 0);
         return r;
     }
 
-    private TextView link(String s, String desc, View.OnClickListener l) {
+    TextView link(String s, String desc, View.OnClickListener l) {
         TextView t = new TextView(a);
         t.setText(s);
         t.setTextSize(13);

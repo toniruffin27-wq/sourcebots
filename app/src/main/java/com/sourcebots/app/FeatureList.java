@@ -5,7 +5,7 @@ public class FeatureList {
     public static final String BUILT = "built";
     public static final String DOABLE = "doable";
     public static final String DECLINED = "declined";
-    public static final String VERSION = "0.7.7";
+    public static final String VERSION = "0.7.8";
 
     public static final class Item {
         public final String name, status, api, note;
@@ -91,6 +91,9 @@ public class FeatureList {
         i("Secure hand-over panel for logins and cards", BUILT,
             "a FLAG_SECURE Activity, Android Keystore (AES-GCM), ClipboardManager (sensitive clip, cleared after 45 s)",
             "Logins and cards are encrypted on this tablet. Bots only see placeholders like {{login:netflix}}. You copy a value yourself, or a connection you wrote fills it in after you confirm."),
+        i("Rundown of today, read aloud", BUILT,
+            "TextToSpeech with UtteranceProgressListener, files/activity.json, Termux RUN_COMMAND with a result PendingIntent",
+            "More \u2192 Rundown. A window listing only what was logged today (SourceBots' activity log, plus Sev's logs pulled through a Termux line you confirm), read aloud entry by entry with Play, Pause, Previous, Next and Stop. An empty day says Nothing was logged today."),
         i("Recurring payments with a PIN", BUILT,
             "PBKDF2WithHmacSHA256 (salted PIN hash), AlarmManager, NotificationManager, a Buy connection over INTERNET",
             "One merchant per rule, a cap per payment, weekly or monthly. Runs by itself only for a rule you confirmed with your payment PIN. Over the cap, a different merchant or a 2FA step stops and waits for your tap. Not a certified payment system."),
@@ -218,6 +221,9 @@ public class FeatureList {
         i("Paying without a rule you confirmed with your payment PIN", DECLINED,
             "no Play Billing; payments run only from a PIN-confirmed rule",
             "Bots can't create, change or run payment rules. Anything over the cap, to another merchant, or that asks for 2FA or a one-time code waits for your tap. Paid models are used only if you switch them on."),
+        i("Making up a summary of your day", DECLINED,
+            "the Rundown reads only real log entries",
+            "No AI-written recap: an entry appears only if it was logged, and a Sev line without a time is left out and counted."),
         i("Answering a 2FA or one-time-code step for you", DECLINED,
             "not possible from an app, and not wanted",
             "A payment that hits a verification step stops. You finish it with the merchant yourself."),

@@ -2902,6 +2902,7 @@ public class MainActivity extends Activity {
         pm.getMenu().add(0, 33, 0, "Helper bubble (over other apps)\u2026");
         pm.getMenu().add(0, 34, 0, "Secure hand-over (logins and cards)\u2026");
         pm.getMenu().add(0, 35, 0, "Payments (recurring, PIN)\u2026");
+        pm.getMenu().add(0, 36, 0, "Rundown (today, read aloud)\u2026");
         pm.getMenu().add(0, 1, 0, "What works and what's not yet");
         pm.getMenu().add(0, 2, 0, "About SourceBots");
         pm.setOnMenuItemClickListener(it -> {
@@ -2929,8 +2930,9 @@ public class MainActivity extends Activity {
             else if (id == 33) showHelper();
             else if (id == 34) openVault(null, null);
             else if (id == 35) new PayUi(this).show();
+            else if (id == 36) new RundownUi(this).show();
             else if (id == 1) show("works");
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.7 (UNTESTED on a device).\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.8 (UNTESTED on a device).\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
@@ -3233,7 +3235,10 @@ public class MainActivity extends Activity {
         showThemed(themedDialog("Termux").setView(wrap(box)).setPositiveButton("Close", null));
     }
 
-    private void confirmTermux(final String cmd) {
+    private void confirmTermux(final String cmd) { confirmTermux(cmd, null); }
+
+    /** v0.7.8: purpose "rundown" sends Termux's answer back to the Rundown window as well. */
+    void confirmTermux(final String cmd, final String purpose) {
         final String[] args = UpdateLogic.termuxArgs(cmd);
         if (args == null) { toast("Type one line"); return; }
         showThemed(themedDialog("Run in Termux?").setView(dialogText(args[1])).setPositiveButton("Cancel", null).setNegativeButton("Run", (x, y) -> {
@@ -3244,6 +3249,7 @@ public class MainActivity extends Activity {
                         .putExtra("com.termux.RUN_COMMAND_WORKDIR", UpdateLogic.TERMUX_HOME)
                         .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
                 Intent res = new Intent(this, TermuxResultReceiver.class).putExtra("cmd", args[1]);
+                if (purpose != null) res.putExtra("purpose", purpose);
                 android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(this, (int) (System.currentTimeMillis() & 0xFFFFFF), res, android.app.PendingIntent.FLAG_MUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
                 i.putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pi);
                 startService(i);

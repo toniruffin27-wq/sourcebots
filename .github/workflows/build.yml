@@ -27,7 +27,7 @@ jobs:
         env:
           NEEDS_NDK: "false"
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1" > /dev/null
-      - name: Unit tests (parsing, verification, diff, sealed box, hands, schedules, share, brain pill, open dialogue, floating windows, helper bubble, what works page, secure hand-over, payments)
+      - name: Unit tests (parsing, verification, diff, sealed box, hands, schedules, share, brain pill, open dialogue, floating windows, helper bubble, what works page, secure hand-over, payments, rundown)
         run: |
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/SealedBox.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/ShareLogic.java app/src/main/java/com/sourcebots/app/BrainCycle.java tests/ShareLogicTest.java tests/BrainCycleTest.java tests/BuildLogicTest.java tests/UpdateLogicTest.java tests/HandsLogicTest.java tests/SchedLogicTest.java
           java -cp /tmp/ut com.sourcebots.app.BuildLogicTest
@@ -52,6 +52,9 @@ jobs:
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/PayLogic.java tests/PayLogicTest.java
           TZ=America/New_York java -cp /tmp/ut com.sourcebots.app.PayLogicTest
           TZ=UTC java -cp /tmp/ut com.sourcebots.app.PayLogicTest
+          javac -cp /tmp/json.jar -d /tmp/ut app/src/main/java/com/sourcebots/app/RundownLogic.java app/src/main/java/com/sourcebots/app/UpdateLogic.java tests/RundownLogicTest.java
+          TZ=America/New_York java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.RundownLogicTest
+          TZ=UTC java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.RundownLogicTest
           TZ=America/New_York java -cp /tmp/ut com.sourcebots.app.SchedLogicTest
           TZ=UTC java -cp /tmp/ut com.sourcebots.app.SchedLogicTest
       - name: Signing key from secrets
