@@ -66,6 +66,7 @@ import java.util.regex.Pattern;
  */
 public class MainActivity extends Activity {
     static final String GOLD = "#D4AF37";
+    static final int REQ_FLOAT_PIC = 16;
     static final int REQ_PHOTO = 11, REQ_VOICE = 12, REQ_DEL_FILE = 13, REQ_CLIP_PICS = 14, REQ_DRIVE_UP = 15;
     static final Pattern SECRET = Pattern.compile("(?i)\\b(password|passcode|passwd|pin|otp|one[- ]time code|security code|cvv|cvc)\\b\\s*(is|:|=)\\s*\\S+");
     static final Pattern CARD = Pattern.compile("\\b(?:\\d[ -]?){13,19}\\b");
@@ -109,6 +110,7 @@ public class MainActivity extends Activity {
     private boolean locked = true;
     private long stoppedAt = 0;
     private String pendingReminder = null, pendingSchedBot = null;
+    FloatWindows floats;   // v0.7.3: floating windows (replies, references, pictures, pages)
     private FrameLayout frame, callView;   // v0.7.2: the full-screen call view sits under the lock
     private TextView callStatus, callHeard, callSaid, callBrain, callName;
     private Button callMute;
@@ -385,7 +387,7 @@ public class MainActivity extends Activity {
         }
         col.addView(row);
         callView.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        frame.addView(callView, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        frame.addView(callView, frame.indexOfChild(lock), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         callView.setVisibility(View.GONE);
     }
 
@@ -412,6 +414,7 @@ public class MainActivity extends Activity {
         if (im != null) im.hideSoftInputFromWindow(lock.getWindowToken(), 0);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         if (callView != null) callView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);   // v0.7.2: call text stays hidden while locked
+        if (floats != null) floats.setLocked(true);   // v0.7.3: floating windows hide whenever the app locks
         lock.reset();
         lock.setVisibility(View.VISIBLE);
         lock.bringToFront();
@@ -422,6 +425,7 @@ public class MainActivity extends Activity {
     private void hideLock() {
         lock.setVisibility(View.GONE);
         if (callView != null) callView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if (floats != null) floats.setLocked(false);
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         locked = false;
     }
@@ -577,6 +581,8 @@ public class MainActivity extends Activity {
         setSidebar(prefs.getBoolean("sidebarOpen", getResources().getConfiguration().screenWidthDp >= 600));
         frame = new FrameLayout(this);
         frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        floats = new FloatWindows(this);
+        frame.addView(floats.layer(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         lock = new AppLock(this, prefs, dens, serifSC, script, this::unlocked);
         frame.addView(lock, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(frame);
@@ -872,6 +878,8 @@ public class MainActivity extends Activity {
             meta.addView(metaLink("Copy", "Copy this reply", v -> { haptic(v); copy(text); }));
             meta.addView(metaLink("Share", "Share this reply. You choose where it goes.", v -> share(text)));
             meta.addView(metaLink("Speak", "Read this reply aloud", v -> speakAs(current, text)));
+            final Store.Bot rb = current;
+            meta.addView(metaLink("Pop out", "Open this reply in a floating window", v -> { haptic(v); floats.openText("Reply", shown.isEmpty() ? text : shown, t -> speakAs(rb, t)); }));
             outer.addView(meta);
         }
         outer.setLayoutParams(rowParams(false));
@@ -2826,6 +2834,7 @@ public class MainActivity extends Activity {
         pm.getMenu().add(0, 26, 0, "Picture \u2192 video clip\u2026");
         pm.getMenu().add(0, 25, 0, "Today's report");
         pm.getMenu().add(0, 24, 0, "Permissions\u2026");
+        pm.getMenu().add(0, 32, 0, "Floating windows\u2026");
         pm.getMenu().add(0, 1, 0, "What works and what's not yet");
         pm.getMenu().add(0, 2, 0, "About SourceBots");
         pm.setOnMenuItemClickListener(it -> {
@@ -2849,8 +2858,9 @@ public class MainActivity extends Activity {
             else if (id == 28) build().showApps();
             else if (id == 29) build().showSetup();
             else if (id == 30) showHands();
+            else if (id == 32) showFloatMenu();
             else if (id == 1) showThemed(themedDialog("Not yet").setView(wrap(withText(NOT_YET))).setPositiveButton("OK", null));
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.2 (UNTESTED on a device).\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.3 (UNTESTED on a device).\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
@@ -3199,6 +3209,39 @@ public class MainActivity extends Activity {
         showThemed(themedDialog("Permissions").setView(wrap(box)).setPositiveButton("Close", null));
     }
 
+    /** v0.7.3: More \u2192 Floating windows. Opens pages and pictures in floating windows and lists the open ones. */
+    private void showFloatMenu() {
+        LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall("Floating windows sit over SourceBots only (not over other apps). Drag the title bar to move, drag the \u25E2 corner to resize, double-tap the title to fill the screen, \u2013 to collapse, \u2715 to close. Up to " + FloatLogic.MAX_WINDOWS + " stay open. They hide whenever SourceBots locks. Tip: Pop out under any reply."));
+        addBtn(box, "Open a picture\u2026", v -> {
+            closeDialogs();
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+            try { startActivityForResult(i, REQ_FLOAT_PIC); } catch (Exception e) { toast("No picture picker found"); }
+        });
+        addBtn(box, "Scratch pad", v -> { closeDialogs(); floats.openScratch(); });
+        addBtn(box, "Today's report", v -> { closeDialogs(); floats.openText("Page", "Today's report\n\n" + ConnRun.todayReport(getFilesDir(), true), null); });
+        addBtn(box, "What works and what's not yet", v -> { closeDialogs(); floats.openText("Page", "What works and what's not yet\n\n" + NOT_YET, null); });
+        if (current != null) {
+            final Store.Bot b = current;
+            addBtn(box, b.name + "'s profile", v -> {
+                closeDialogs();
+                StringBuilder sb = new StringBuilder(b.name);
+                if (!b.tagline.isEmpty()) sb.append("\n").append(b.tagline);
+                if (!b.job.isEmpty()) sb.append("\n\nJob: ").append(b.job);
+                if (!b.description.isEmpty()) sb.append("\n\nAbout: ").append(b.description);
+                if (!b.instructions.isEmpty()) sb.append("\n\nInstructions:\n").append(b.instructions);
+                floats.openText("Page", sb.toString(), null);
+            });
+        }
+        List<String[]> open = floats.list();
+        if (!open.isEmpty()) {
+            box.addView(dialogTextSmall("\nOpen now (top first):"));
+            for (final String[] w : open) addBtn(box, w[1], v -> { closeDialogs(); floats.front(w[0]); });
+            addBtn(box, "Close all windows (" + open.size() + ")", v -> { closeDialogs(); floats.closeAll(); });
+        }
+        showThemed(themedDialog("Floating windows").setView(wrap(box)).setPositiveButton("Close", null));
+    }
+
     private void showReport() {
         LinearLayout box = dialogBox();
         box.addView(dialogTextSmall(ConnRun.todayReport(getFilesDir(), true)));
@@ -3257,7 +3300,8 @@ public class MainActivity extends Activity {
                 try (InputStream in = getAssets().open("knowledge/" + f)) {
                     java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); Installer.copy(in, b);
                     final String text = b.toString("UTF-8");
-                    showThemed(themedDialog(f).setView(wrap(withText(text))).setPositiveButton("Close", null).setNeutralButton("Copy", (x, y) -> copy(text)));
+                    showThemed(themedDialog(f).setView(wrap(withText(text))).setPositiveButton("Close", null).setNeutralButton("Copy", (x, y) -> copy(text))
+                            .setNegativeButton("Float", (x, y) -> { closeDialogs(); floats.openText("Reference", f + "\n\n" + text, null); }));
                 } catch (Exception e) { notDone(errText(e)); }
             });
         } catch (Exception e) { box.addView(dialogTextSmall(errText(e))); }
@@ -3302,6 +3346,7 @@ public class MainActivity extends Activity {
         if (req == REQ_PHOTO && data.getData() != null) savePhoto(data.getData());
         if (req == REQ_DEL_FILE && data.getData() != null) finishDeleteFile(data.getData());
         if (req == REQ_DRIVE_UP && data.getData() != null) uploadToDrive(data.getData());
+        if (req == REQ_FLOAT_PIC && data.getData() != null) floats.openPicture(data.getData(), data.getData().getLastPathSegment());
         if (req == BuildUi.REQ_PLAY_JSON && data.getData() != null) build().onPlayJson(data.getData());
         if (req == REQ_CLIP_PICS) {
             List<Uri> us = new ArrayList<>();
