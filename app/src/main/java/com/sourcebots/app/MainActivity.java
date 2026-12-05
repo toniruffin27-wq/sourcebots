@@ -70,13 +70,7 @@ public class MainActivity extends Activity {
     static final int REQ_PHOTO = 11, REQ_VOICE = 12, REQ_DEL_FILE = 13, REQ_CLIP_PICS = 14, REQ_DRIVE_UP = 15;
     static final Pattern SECRET = Pattern.compile("(?i)\\b(password|passcode|passwd|pin|otp|one[- ]time code|security code|cvv|cvc)\\b\\s*(is|:|=)\\s*\\S+");
     static final Pattern CARD = Pattern.compile("\\b(?:\\d[ -]?){13,19}\\b");
-    static final String NOT_YET = "\u2022 Schedules can't buy, delete, install, use Hands or build apps by themselves: those wait for your tap (Email, Post and Do run by themselves)\n"
-            + "\u2022 Notifications for Tasks: not yet (only Business reminders notify)\n"
-            + "\u2022 Internet triggers, hosted widgets and team permissions: not yet\n"
-            + "\u2022 Building on the tablet itself: not possible; v0.6 builds on your private GitHub (More \u2192 Change or create apps) and installs with your tap\n"
-            + "\u2022 Hands can't see inside pictures, games or apps that hide their screen text\n"
-            + "\u2022 Attaching files or photos to a chat: not yet\n"
-            + "\u2022 Streaming replies word by word: not yet";
+    static final String NOT_YET = FeatureList.notYetSummary();   // v0.7.5: short summary; full list is the What works page
 
     Theme th;
     private float dens;
@@ -600,6 +594,7 @@ public class MainActivity extends Activity {
         toolsBar.setVisibility(chat ? View.VISIBLE : View.GONE);
         inputBar.setVisibility(chat ? View.VISIBLE : View.GONE);
         if ("bots".equals(s)) content.addView(botsView());
+        else if ("works".equals(s)) content.addView(worksView());   // v0.7.5
         else if ("tasks".equals(s)) content.addView(tasksView());
         else if ("business".equals(s)) content.addView(businessView());
         else if ("schedules".equals(s)) content.addView(sched().screen());
@@ -992,6 +987,59 @@ public class MainActivity extends Activity {
 
     // ===== Bots gallery =====
 
+    /** v0.7.5: More → What works and what's not yet. A scrollable page of built / doable / declined items, each with its Android API. */
+    private View worksView() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(8), dp(16), dp(28));
+        sv.addView(col);
+        TextView title = new TextView(this);
+        title.setText("What works and what's not yet");
+        title.setTypeface(serifSC);
+        title.setTextSize(22);
+        title.setTextColor(th.dialogAccent);
+        title.setAccessibilityHeading(true);
+        title.setPadding(0, dp(4), 0, dp(8));
+        col.addView(title);
+        TextView intro = metaText(FeatureList.intro());
+        intro.setTextSize(14);
+        intro.setPadding(0, 0, 0, dp(8));
+        col.addView(intro);
+        int body = th.night ? c("#F3E2B3") : th.fieldText;
+        int apiC = th.night ? c("#C9B896") : th.meta;
+        for (String st : new String[]{ FeatureList.BUILT, FeatureList.DOABLE, FeatureList.DECLINED }) {
+            section(col, FeatureList.heading(st));
+            TextView hn = metaText(FeatureList.headingNote(st));
+            hn.setTextSize(13);
+            hn.setPadding(0, dp(6), 0, dp(6));
+            col.addView(hn);
+            for (FeatureList.Item it : FeatureList.ALL) {
+                if (!st.equals(it.status)) continue;
+                TextView name = new TextView(this);
+                name.setText(it.name);
+                name.setTextSize(15);
+                name.setTypeface(Typeface.DEFAULT_BOLD);
+                name.setTextColor(body);
+                name.setPadding(0, dp(10), 0, 0);
+                col.addView(name);
+                TextView note = new TextView(this);
+                note.setText(it.note);
+                note.setTextSize(14);
+                note.setTextColor(body);
+                note.setLineSpacing(dp(2), 1f);
+                col.addView(note);
+                TextView ap = new TextView(this);
+                ap.setText("Android: " + it.api);
+                ap.setTextSize(12);
+                ap.setTextColor(apiC);
+                ap.setPadding(0, dp(2), 0, dp(4));
+                col.addView(ap);
+            }
+        }
+        return sv;
+    }
+
     private View botsView() {
         ScrollView sv = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
@@ -1021,8 +1069,9 @@ public class MainActivity extends Activity {
         ny.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
         ny.setTextSize(14);
         ny.setLineSpacing(dp(2), 1f);
-        ny.setPadding(0, dp(6), 0, 0);
+        ny.setPadding(0, dp(6), 0, dp(8));
         col.addView(ny);
+        addBtn(col, "What works and what's not yet", v -> show("works"));
         return sv;
     }
 
@@ -2796,6 +2845,7 @@ public class MainActivity extends Activity {
         box.addView(dialogTextSmall("Bots can email, post, buy and delete for you, but Buy and Delete wait until you tap to confirm. Email, Post and Do run when you ask. Never claimed done until the app says so."));
         section(box, "Not yet");
         box.addView(dialogTextSmall(NOT_YET));
+        addBtn(box, "What works and what's not yet", v -> { closeDialogs(); show("works"); });
         showThemed(themedDialog("Settings").setView(wrap(box)).setPositiveButton("Save", (x, y) -> {
             int sel = rg.getCheckedRadioButtonId();
             String b = base.getText().toString().trim();
@@ -2863,8 +2913,8 @@ public class MainActivity extends Activity {
             else if (id == 30) showHands();
             else if (id == 32) showFloatMenu();
             else if (id == 33) showHelper();
-            else if (id == 1) showThemed(themedDialog("Not yet").setView(wrap(withText(NOT_YET))).setPositiveButton("OK", null));
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.4 (UNTESTED on a device).\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else if (id == 1) show("works");
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.5 (UNTESTED on a device).\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
@@ -3224,7 +3274,7 @@ public class MainActivity extends Activity {
         });
         addBtn(box, "Scratch pad", v -> { closeDialogs(); floats.openScratch(); });
         addBtn(box, "Today's report", v -> { closeDialogs(); floats.openText("Page", "Today's report\n\n" + ConnRun.todayReport(getFilesDir(), true), null); });
-        addBtn(box, "What works and what's not yet", v -> { closeDialogs(); floats.openText("Page", "What works and what's not yet\n\n" + NOT_YET, null); });
+        addBtn(box, "What works and what's not yet", v -> { closeDialogs(); floats.openText("Page", FeatureList.pageText(), null); });
         if (current != null) {
             final Store.Bot b = current;
             addBtn(box, b.name + "'s profile", v -> {
