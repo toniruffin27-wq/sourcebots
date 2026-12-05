@@ -21,6 +21,10 @@ final class DialogueBrain {
     /** Streams one reply into the sink. Returns which brain answered. Throws with a plain message when no brain could. */
     static String stream(SharedPreferences p, Store.Bot bot, String system, List<String[]> turns, Sink sink, AtomicBoolean cancel) throws Exception {
         String mode = Brain.modeFor(p, bot);
+        system = VaultStore.guard(p, system);   // v0.7.6: saved logins and cards never reach a brain
+        List<String[]> safe = new java.util.ArrayList<>();
+        for (String[] t : turns) safe.add(new String[]{t[0], VaultStore.guard(p, t[1])});
+        turns = safe;
         if ("sevz".equals(mode)) {
             String last = turns.isEmpty() ? "" : turns.get(turns.size() - 1)[1];
             String out;

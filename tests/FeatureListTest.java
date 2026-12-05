@@ -12,7 +12,7 @@ public class FeatureListTest {
         eq(FeatureList.count(FeatureList.BUILT) + FeatureList.count(FeatureList.DOABLE) + FeatureList.count(FeatureList.DECLINED),
                 FeatureList.ALL.length, "all items have a known status");
 
-        boolean chat = false, voice = false, helper = false, hands = false, sched = false, share = false, drive = false, email = false, lock = false, clip = false;
+        boolean vault = false, chat = false, voice = false, helper = false, hands = false, sched = false, share = false, drive = false, email = false, lock = false, clip = false;
         boolean attach = false, stream = false, tasks = false, widgets = false, push = false, vision = false, ocrPick = false;
         boolean autogrant = false, passwords = false, secure = false, banks = false, ocrOverlay = false, autoinstall = false, card = false, wake = false, buildTab = false, bgLoc = false, bypass = false, sms = false;
         for (FeatureList.Item it : FeatureList.ALL) {
@@ -32,6 +32,7 @@ public class FeatureListTest {
                 if (blob.contains("google drive")) drive = true;
                 if (it.name.toLowerCase().startsWith("email")) email = true;
                 if (it.name.toLowerCase().equals("app lock")) lock = true;
+                if (blob.contains("hand-over") && blob.contains("keystore") && blob.contains("flag_secure")) vault = true;
                 if (blob.contains("mediacodec")) clip = true;
             }
             if (FeatureList.DOABLE.equals(it.status)) {
@@ -50,7 +51,7 @@ public class FeatureListTest {
                 if (blob.contains("banking") || blob.contains("wallet")) banks = true;
                 if (blob.contains("helper") && (blob.contains("ocr") || blob.contains("vision") || blob.contains("pictures"))) ocrOverlay = true;
                 if (blob.contains("installing") && blob.contains("by itself")) autoinstall = true;
-                if (blob.contains("storing a card") || blob.contains("stores a card")) card = true;
+                if (blob.contains("security code") || blob.contains("cvc")) card = true;
                 if (blob.contains("wake word") && blob.contains("hotworddetectionservice")) wake = true;
                 if (blob.contains("building apps on this tablet")) buildTab = true;
                 if (blob.contains("background") && blob.contains("location")) bgLoc = true;
@@ -58,6 +59,7 @@ public class FeatureListTest {
                 if (blob.contains("sms inbox") || blob.contains("call log")) sms = true;
             }
         }
+        ok(vault, "built has the hand-over panel");
         ok(chat && voice && helper && hands && sched && share && drive && email && lock && clip, "built coverage " + chat + voice + helper + hands + sched + share + drive + email + lock + clip);
         ok(attach && stream && tasks && widgets && push && vision && ocrPick, "doable coverage");
         ok(autogrant && passwords && secure && banks && ocrOverlay && autoinstall && card && wake && buildTab && bgLoc && bypass && sms, "declined coverage");

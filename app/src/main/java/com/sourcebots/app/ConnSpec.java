@@ -73,7 +73,7 @@ final class ConnSpec {
         Set<String> out = new LinkedHashSet<>();
         if ("smtp".equals(type)) { out.add("to"); out.add("subject"); out.add("text"); return out; }
         Matcher m = PH.matcher(url + "\n" + headers + "\n" + body);
-        while (m.find()) { String k = m.group(1); if (k.startsWith("secret:") || k.startsWith("basic:")) continue; out.add(k.startsWith("num:") ? k.substring(4) : k); }
+        while (m.find()) { String k = m.group(1); if (k.startsWith("secret:") || k.startsWith("basic:") || k.startsWith("login:") || k.startsWith("card:")) continue; out.add(k.startsWith("num:") ? k.substring(4) : k); }
         return out;
     }
 
@@ -86,7 +86,14 @@ final class ConnSpec {
         return out;
     }
 
-    interface Secrets { String get(String name); }
+    /** v0.7.6: saved logins and cards from the secure hand-over panel ({{login:name.field}}), only in templates she wrote. */
+    Set<String> vaultRefs() { return VaultLogic.refsIn(url + "\n" + headers + "\n" + body); }
+
+    interface Secrets {
+        String get(String name);
+        /** v0.7.6: "login:name.field" -> value from the hand-over panel; null when there isn't one. */
+        default String vault(String ref) { return null; }
+    }
 
     enum Enc { URL, JSON, FORM, HEADER }
 
@@ -106,6 +113,10 @@ final class ConnSpec {
                 v = Base64.getEncoder().encodeToString((p[1] + ":" + s).getBytes(StandardCharsets.UTF_8));
                 m.appendReplacement(sb, Matcher.quoteReplacement(v));
                 continue;
+            } else if (k.startsWith("login:") || k.startsWith("card:")) {
+                if (k.indexOf('.') < 0) throw new Exception("Use {{" + k + ".field}}, for example {{login:name.password}} or {{card:name.number}}.");
+                v = sec == null ? null : sec.vault(k);
+                if (v == null) throw new Exception("The secure hand-over panel has no " + k + ". Add it under More \u2192 Secure hand-over.");
             } else if (k.startsWith("num:")) {
                 v = params.get(k.substring(4));
                 if (v == null || !v.trim().matches("-?\\d+(\\.\\d+)?")) throw new Exception("\"" + k.substring(4) + "\" must be a number.");

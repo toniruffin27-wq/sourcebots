@@ -5,6 +5,7 @@ public class FeatureList {
     public static final String BUILT = "built";
     public static final String DOABLE = "doable";
     public static final String DECLINED = "declined";
+    public static final String VERSION = "0.7.6";
 
     public static final class Item {
         public final String name, status, api, note;
@@ -87,6 +88,9 @@ public class FeatureList {
         i("Termux commands", BUILT,
             "com.termux.permission.RUN_COMMAND",
             "One command after you confirm, including starting or stopping the tablet brain."),
+        i("Secure hand-over panel for logins and cards", BUILT,
+            "a FLAG_SECURE Activity, Android Keystore (AES-GCM), ClipboardManager (sensitive clip, cleared after 45 s)",
+            "Logins and cards are encrypted on this tablet. Bots only see placeholders like {{login:netflix}}. You copy a value yourself, or a connection you wrote fills it in after you confirm."),
         i("App lock", BUILT,
             "in-app lock; WindowManager.LayoutParams.FLAG_SECURE",
             "A lock screen after 30 seconds in the background. Screenshots are blocked while it is locked. The Helper bubble hides while it is showing."),
@@ -199,15 +203,18 @@ public class FeatureList {
         i("OCR or vision through the Helper bubble or Hands", DECLINED,
             "no MediaProjection; the test capture is never opened",
             "Those tools read accessibility text only. They never look at pictures."),
-        i("Saving or logging your lock code, passwords, PINs, card numbers or one-time codes", DECLINED,
-            "not written or logged (no Android API is used for this)",
-            "Connection secrets you save are stored encrypted and are never shown to a brain. That is separate from lock codes and cards, which are never stored."),
+        i("Showing a saved password or card number to a bot, or logging it", DECLINED,
+            "placeholders only; any saved user name, password or card number in text bound for a brain is swapped for its placeholder",
+            "Bots see {{login:name}} or {{card:name}}, never the value. The activity log records that a value was copied, never the value. Your lock code is never written or logged."),
+        i("Saving a card security code (CVC) or one-time codes", DECLINED,
+            "not stored anywhere",
+            "You type the security code or a one-time code yourself when a site asks."),
         i("Installing anything on this tablet by itself", DECLINED,
             "REQUEST_INSTALL_PACKAGES is only used after you tap Install",
             "You tap Install, then Android's installer asks again."),
-        i("Paying for something itself, or storing a card", DECLINED,
-            "no Play Billing, no card storage",
-            "SourceBots never pays for you and never stores a card. Paid models are used only if you switch them on."),
+        i("Paying for something by itself", DECLINED,
+            "no Play Billing; a card is used only when you confirm",
+            "SourceBots never pays without your tap. Paid models are used only if you switch them on."),
         i("Scheduled jobs that buy, delete, install, use Hands or build apps by themselves", DECLINED,
             "app policy (AlarmManager still runs only the jobs that are allowed to run alone)",
             "Those actions wait for your tap. Email, Post and Do can run by themselves from a schedule."),
@@ -277,7 +284,7 @@ public class FeatureList {
     public static String intro() {
         return "This page lists research-assistant capabilities on this tablet, mapped to the Android tool each one uses.\n\n"
             + "Built is in the app today. Doable later could be added with Android's own tools (or a network API you would have to allow). Declined will not be added.\n\n"
-            + "SourceBots 0.7.5. Nothing on this list has been tried on a real tablet in this version.";
+            + "SourceBots " + VERSION + ". Nothing on this list has been tried on a real tablet in this version.";
     }
 
     public static String pageText() {

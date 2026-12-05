@@ -42,6 +42,7 @@ final class Brain {
             + "ACTION: PLAY_UPLOAD | app name   (send to Play Console internal testing)\n"
             + "ACTION: TERMUX | one command line   (runs in Termux after the owner confirms)\n"
             + "ACTION: DRIVE   (open Google Drive)    ACTION: GMAIL   (open Gmail)    ACTION: CLIP   (picture to video clip)    ACTION: KNOWLEDGE   (GSAI/Sevz build notes)\n"
+            + "ACTION: HANDOVER | login:name or card:name | why   (opens her secure hand-over panel at that entry; she copies what a site needs herself; you never see the value)\n"
             + "ACTION: HANDS | the task in plain words   (SourceBots Hands reads the screen and taps/types/scrolls in apps the owner allowed, after she approves; she can Stop anytime)\n"
             + "Never manage, message, start, stop or control Max or any other outside assistant or agent; you work only inside this app for the owner.";
 
@@ -105,6 +106,7 @@ final class Brain {
     /** One-shot completion for Hands, following the bot's brain mode (free cloud with tablet fallback, tablet only, or paid if allowed). */
     static String complete(SharedPreferences p, Store.Bot bot, String system, String user) throws Exception {
         String m = modeFor(p, bot);
+        system = VaultStore.guard(p, system); user = VaultStore.guard(p, user);   // v0.7.6: placeholders only, never saved values
         JSONArray msgs = new JSONArray().put(new JSONObject().put("role", "system").put("content", system)).put(new JSONObject().put("role", "user").put("content", user));
         if ("tablet".equals(m) || "sevz".equals(m)) { lastBrain = LocalLlm.LABEL; return LocalLlm.chat(msgs, 200); }
         String key = KeyBox.get(p);
@@ -131,6 +133,10 @@ final class Brain {
 
     static String ask(SharedPreferences p, Store.Bot bot, List<Store.Msg> history, String records, String connections) throws Exception {
         String m = modeFor(p, bot);
+        List<Store.Msg> safe = new java.util.ArrayList<>();   // v0.7.6: saved logins and cards never reach a brain
+        for (Store.Msg x : history) { Store.Msg y = new Store.Msg(x.role, VaultStore.guard(p, x.text)); y.t = x.t; safe.add(y); }
+        history = safe;
+        records = VaultStore.guard(p, records);
         if ("sevz".equals(m)) { lastBrain = "Sevz core"; return sevz(bot, history); }
         return cloud(p, bot, history, records, connections, "paid".equals(m), "tablet".equals(m));
     }
@@ -143,7 +149,7 @@ final class Brain {
         String why = tabletOnly ? null : BuildLogic.refuseModel(model, allowPaid);
         if (why != null) throw new Exception(why + " Open Settings to pick a free model.");
         JSONArray msgs = new JSONArray();
-        msgs.put(new JSONObject().put("role", "system").put("content", system(bot, records, connections)));
+        msgs.put(new JSONObject().put("role", "system").put("content", VaultStore.guard(p, system(bot, records, connections))));
         int from = Math.max(0, history.size() - 24);
         for (int i = from; i < history.size(); i++) {
             Store.Msg x = history.get(i);

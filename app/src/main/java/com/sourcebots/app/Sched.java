@@ -376,6 +376,7 @@ final class Sched {
                 c = pick(conns, "other", f[1]);
                 p = params(f, 2);
             }
+            if (!c.vaultRefs().isEmpty()) throw new Exception("The " + c.name + " connection uses a saved login or card, so it waits for your tap. Schedules never use the hand-over panel.");   // v0.7.6
             List<String> miss = conns.missingSecrets(c);
             if (!miss.isEmpty()) throw new Exception("Save the secret " + miss.get(0) + " on the " + c.name + " connection first.");
             ConnRun.Req r = conns.build(c, p);

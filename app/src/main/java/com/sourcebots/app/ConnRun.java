@@ -43,16 +43,25 @@ final class ConnRun {
 
     /** What the brain may know: names, kinds and placeholders only. No URLs, headers, hosts, users or secrets. */
     String forBrain() {
-        if (list.isEmpty()) return "Connections: none set up yet. If she asks you to email, post, buy, delete or call a service, still write the ACTION line; the app will tell her a connection is needed.";
+        if (list.isEmpty()) { String v = VaultStore.forBrain(prefs); return "Connections: none set up yet. If she asks you to email, post, buy, delete or call a service, still write the ACTION line; the app will tell her a connection is needed." + (v.isEmpty() ? "" : "\n" + v); }
         StringBuilder b = new StringBuilder("Connections she has set up (use the exact name):\n");
         for (ConnSpec c : list) b.append("- ").append(c.name).append(" (").append(c.kindLabel()).append("): ").append(String.join(", ", c.placeholders())).append('\n');
-        return b.toString().trim();
+        String v = VaultStore.forBrain(prefs);   // v0.7.6: placeholders only
+        return (b.toString().trim() + (v.isEmpty() ? "" : "\n" + v)).trim();
     }
 
     List<String> secretValues(ConnSpec c) {
         List<String> v = new ArrayList<>();
         for (String n : c.secretNames()) { String s = KeyBox.getSecret(prefs, n); if (s != null) v.add(s); }
-        return v;
+        if (!c.vaultRefs().isEmpty()) { List<VaultLogic.Entry> vl = VaultStore.load(prefs); for (String r : c.vaultRefs()) { String s = VaultLogic.resolve(vl, r); if (s != null && s.length() >= 3) v.add(s); } }
+        List<String> all = new ArrayList<>(v);   // v0.7.6: also mask the escaped forms that land in a URL, JSON body or form
+        for (String s : v) {
+            try { String q = JSONObject.quote(s); all.add(q.substring(1, q.length() - 1)); } catch (Exception ignored) {}
+            try { all.add(java.net.URLEncoder.encode(s, "UTF-8")); all.add(java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")); } catch (Exception ignored) {}
+            String d = VaultLogic.digits(s); if (d.length() >= 12) all.add(d);
+        }
+        java.util.Collections.sort(all, (a, b) -> b.length() - a.length());
+        return all;
     }
 
     List<String> missingSecrets(ConnSpec c) {
@@ -64,8 +73,16 @@ final class ConnRun {
     /** A filled request, ready to send. preview is masked and safe to show. */
     static final class Req { String method, url, body, contentType, preview; List<String[]> headers = new ArrayList<>(); Map<String, String> params; }
 
-    Req build(ConnSpec c, Map<String, String> params) throws Exception {
-        ConnSpec.Secrets sec = n -> KeyBox.getSecret(prefs, n);
+    Req build(ConnSpec c, Map<String, String> params) throws Exception { return build(c, params, false); }
+
+    /** pinRule: a payment rule she confirmed with her payment PIN (v0.7.7) counts as her confirm for this run. */
+    Req build(ConnSpec c, Map<String, String> params, boolean pinRule) throws Exception {
+        if (!c.vaultRefs().isEmpty() && !pinRule && !c.needsConfirm(null))
+            throw new Exception("The " + c.name + " connection uses a saved login or card, so it must ask you first. Edit it and choose Ask me first.");
+        ConnSpec.Secrets sec = new ConnSpec.Secrets() {
+            @Override public String get(String n) { return KeyBox.getSecret(prefs, n); }
+            @Override public String vault(String ref) { return VaultStore.resolve(prefs, ref); }
+        };
         Req r = new Req();
         r.params = params;
         if ("smtp".equals(c.type)) {

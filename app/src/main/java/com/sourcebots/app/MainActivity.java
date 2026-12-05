@@ -1829,6 +1829,7 @@ public class MainActivity extends Activity {
             case "TERMUX": return f[1] + "\n(Asks you before it runs.)";
             case "DRIVE": case "GMAIL": case "CLIP": case "KNOWLEDGE": return "Opens it in SourceBots.";
             case "HANDS": return f[1] + "\n(Asks your permission first. A Stop button stays on screen.)";
+            case "HANDOVER": return (VaultLogic.handoverTarget(f[1]) == null ? "A saved login or card" : VaultLogic.handoverTarget(f[1])) + (f[2].isEmpty() ? "" : "\nWhy: " + f[2]) + "\n(Opens your secure hand-over panel. You copy what the site needs yourself. The bot never sees the value.)";
             default: return "Today's agenda, unpaid orders, low stock and follow-ups, built from your saved records.";
         }
     }
@@ -1882,6 +1883,7 @@ public class MainActivity extends Activity {
             case "CLIP": pickClipPictures(); break;
             case "KNOWLEDGE": showKnowledge(); break;
             case "HANDS": askHands(current, f[1]); break;
+            case "HANDOVER": openVault(VaultLogic.handoverTarget(f[1]), f.length > 2 ? f[2] : ""); break;
         }
     }
 
@@ -2370,6 +2372,12 @@ public class MainActivity extends Activity {
         final ConnRun.Req r;
         try { r = conns.build(c, p); }
         catch (Exception e) { showThemed(themedDialog("Not done").setView(dialogText(e.getMessage())).setPositiveButton("OK", null)); return; }
+        if (!c.vaultRefs().isEmpty()) {   // v0.7.6: a saved login or card always waits for her tap; the preview never shows the values
+            showThemed(themedDialog("Use your saved " + String.join(", ", c.vaultRefs()) + "?").setView(wrap(withText("Using " + c.name + ". The saved values are filled in on this tablet and sent only to this connection's address. The bot never sees them.\n\n" + r.preview)))
+                    .setPositiveButton("Cancel", null)
+                    .setNegativeButton("Send", (x, y) -> sendConnNow(c, r, type, key, btn)));
+            return;
+        }
         if ("EMAIL".equals(type) || "email".equals(c.kind)) {
             showThemed(themedDialog("Send this email?").setView(wrap(withText("Using " + c.name + "\n\n" + r.preview)))
                     .setPositiveButton("Cancel", null)
@@ -2888,6 +2896,7 @@ public class MainActivity extends Activity {
         pm.getMenu().add(0, 24, 0, "Permissions\u2026");
         pm.getMenu().add(0, 32, 0, "Floating windows\u2026");
         pm.getMenu().add(0, 33, 0, "Helper bubble (over other apps)\u2026");
+        pm.getMenu().add(0, 34, 0, "Secure hand-over (logins and cards)\u2026");
         pm.getMenu().add(0, 1, 0, "What works and what's not yet");
         pm.getMenu().add(0, 2, 0, "About SourceBots");
         pm.setOnMenuItemClickListener(it -> {
@@ -2913,8 +2922,9 @@ public class MainActivity extends Activity {
             else if (id == 30) showHands();
             else if (id == 32) showFloatMenu();
             else if (id == 33) showHelper();
+            else if (id == 34) openVault(null, null);
             else if (id == 1) show("works");
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.5 (UNTESTED on a device).\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.6 (UNTESTED on a device).\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
@@ -3294,6 +3304,15 @@ public class MainActivity extends Activity {
             addBtn(box, "Close all windows (" + open.size() + ")", v -> { closeDialogs(); floats.closeAll(); });
         }
         showThemed(themedDialog("Floating windows").setView(wrap(box)).setPositiveButton("Close", null));
+    }
+
+    /** v0.7.6: the secure hand-over panel is its own FLAG_SECURE screen; it only opens from the unlocked app. */
+    void openVault(String target, String why) {
+        if (locked) return;
+        Intent i = new Intent(this, VaultActivity.class);
+        if (target != null) i.putExtra("target", target);
+        if (why != null && !why.isEmpty()) i.putExtra("why", why.length() > 200 ? why.substring(0, 200) : why);
+        try { startActivity(i); } catch (Exception e) { toast("Couldn't open the hand-over panel"); }
     }
 
     /** v0.7.4: More \u2192 Helper bubble. She turns the accessibility service on herself; SourceBots only opens the Settings page. */
