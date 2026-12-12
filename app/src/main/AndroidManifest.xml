@@ -71,6 +71,8 @@
         </service>
     </application>
     <queries>
+        <package android:name="com.sourceai.sevz" />
+        <package android:name="com.unfiltered.chat" />
         <package android:name="com.termux" />
         <package android:name="com.unfiltered.chat" />
         <package android:name="com.sourceai.sevz" />

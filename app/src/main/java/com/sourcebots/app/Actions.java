@@ -41,6 +41,8 @@ final class Actions {
             case "EXPENSE": return "Money entry";
             case "SUMMARY": return "Daily summary";
             case "EMAIL": return "Send email";
+            case "SEV": return "Send to Sevz";
+            case "GSAI": return "Send to Great Source AI";
             case "POST": return "Post";
             case "BUY": return "Buy";
             case "DELETE": return "Delete";

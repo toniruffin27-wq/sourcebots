@@ -43,6 +43,7 @@ final class Brain {
             + "ACTION: TERMUX | one command line   (runs in Termux after the owner confirms)\n"
             + "ACTION: DRIVE   (open Google Drive)    ACTION: GMAIL   (open Gmail)    ACTION: CLIP   (picture to video clip)    ACTION: KNOWLEDGE   (GSAI/Sevz build notes)\n"
             + "ACTION: HANDOVER | login:name or card:name | why   (opens her secure hand-over panel at that entry; she copies what a site needs herself; you never see the value)\n"
+            + "ACTION: SEV | the message   (sends it to the owner's Sevz app right away)    ACTION: GSAI | the message   (sends it to her Great Source AI app right away)\n"
             + "ACTION: HANDS | the task in plain words   (SourceBots Hands reads the screen and taps/types/scrolls in apps the owner allowed, after she approves; she can Stop anytime)\n"
             + "Never manage, message, start, stop or control Max or any other outside assistant or agent; you work only inside this app for the owner.";
 

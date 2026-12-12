@@ -90,6 +90,8 @@ public class MainActivity extends Activity {
     private LinearLayout sidebar, sidebarList;
     private View edgeSwipe;
     private TextView sidebarToggle;
+    private LinearLayout rightColRef;
+    private boolean sbFull;
     private ScrollView scroll;
     private TextView brainPill;
     private EditText input;
@@ -584,11 +586,26 @@ public class MainActivity extends Activity {
         sidebarList.setPadding(dp(8), dp(8), dp(8), dp(8));
         ScrollView sbScroll = new ScrollView(this);
         sbScroll.addView(sidebarList);
+        // v0.8.1: expand the bot list to full screen and back
+        final TextView sbFullBtn = pill("⤢ Full screen", false);
+        sbFullBtn.setContentDescription("Expand the bot list to full screen");
+        sbFullBtn.setOnClickListener(v -> {
+            sbFull = !sbFull;
+            sidebar.setLayoutParams(sbFull ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    : new LinearLayout.LayoutParams(dp(250), ViewGroup.LayoutParams.MATCH_PARENT));
+            if (rightColRef != null) rightColRef.setVisibility(sbFull ? View.GONE : View.VISIBLE);
+            sbFullBtn.setText(sbFull ? "⤡ Collapse" : "⤢ Full screen");
+            sbFullBtn.setContentDescription(sbFull ? "Collapse the bot list back to the side" : "Expand the bot list to full screen");
+        });
+        LinearLayout.LayoutParams sbFullLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sbFullLp.setMargins(dp(8), dp(8), dp(8), 0);
+        sidebar.addView(sbFullBtn, sbFullLp);
         sidebar.addView(sbScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         body.addView(sidebar, new LinearLayout.LayoutParams(dp(250), ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout rightCol = new LinearLayout(this);
         rightCol.setOrientation(LinearLayout.VERTICAL);
         body.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        rightColRef = rightCol;
         root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         FrameLayout contentWrap = new FrameLayout(this);
@@ -1877,6 +1894,7 @@ public class MainActivity extends Activity {
 
     private String describe(String[] f) {
         switch (f[0]) {
+            case "SEV": case "GSAI": return f[1];
             case "SCHEDULE": return f[1] + "\n" + when(f[2]) + (f[3].isEmpty() ? "" : ", " + f[3] + " min") + (f[4].isEmpty() ? "" : "\n" + f[4]);
             case "MESSAGE": {
                 boolean ok = Compose.intentFor(biz, f[1], f[2], f[3]) != null;
@@ -1915,6 +1933,8 @@ public class MainActivity extends Activity {
             case "ITEM_REMOVE": return "Removes this item from your inventory list in this app.";
             case "SUMMARY": return "Shows the summary. Nothing is changed.";
             case "EMAIL": return "Sends this email now through your Email connection.";
+            case "SEV": return "Sends this to Sevz now.";
+            case "GSAI": return "Sends this to Great Source AI now.";
             case "POST": return "Sends this post now through your Post connection.";
             case "DO": return "Runs this connection now.";
             case "BUY": return f.length > 4 && f[4].startsWith("http") ? "Opens this page so you can pay yourself. SourceBots does not store a card or charge you." : "Sends this purchase request after you confirm. You still pay at the store.";
@@ -1959,7 +1979,31 @@ public class MainActivity extends Activity {
         }
     }
 
-    private boolean isAutoConn(String t) { return "EMAIL".equals(t) || "POST".equals(t) || "DO".equals(t); }
+    private boolean isAutoConn(String t) { return "EMAIL".equals(t) || "POST".equals(t) || "DO".equals(t) || "SEV".equals(t) || "GSAI".equals(t); }
+
+    /** v0.8.1: 3-app bridge. Sends text to Sevz (SEND_TO_SEV) or Great Source AI (SEND_TO_GSAI) right away. Returns what happened. */
+    private String sendToApp(String kind, String text) {
+        boolean sev = "SEV".equals(kind);
+        String pkg = sev ? "com.sourceai.sevz" : "com.unfiltered.chat";
+        String name = sev ? "Sevz" : "Great Source AI";
+        if (text == null || text.trim().isEmpty()) return "Nothing to send to " + name + ".";
+        Intent i = new Intent(sev ? "com.sourceai.sevz.action.SEND_TO_SEV" : "com.unfiltered.chat.action.SEND_TO_GSAI");
+        i.setPackage(pkg);
+        i.putExtra("text", text.trim());
+        if (sev) { i.putExtra("source", "sourcebots"); i.putExtra("start", true); }
+        else i.putExtra("source_app", "sourcebots");
+        try {
+            Bundle opts = null;
+            if (android.os.Build.VERSION.SDK_INT >= 34) opts = android.app.ActivityOptions.makeBasic().setShareIdentityEnabled(true).toBundle();
+            startActivityForResult(i, 7321, opts);   // started for a result so the other app can see it's SourceBots
+            return "Sent to " + name + ".";
+        } catch (android.content.ActivityNotFoundException e) {
+            return name + " isn't installed or is too old to take messages from SourceBots.";
+        } catch (Exception e) {
+            return "Couldn't send to " + name + ": " + e.getMessage();
+        }
+    }
+
 
     /** Buy and Delete: Cancel is the default (focused) button; Do it / Delete is the danger action. */
     private void confirmDanger(final String[] f, String title, final String key, final Button btn) {
@@ -2405,6 +2449,15 @@ public class MainActivity extends Activity {
 
     private void startConnAction(final String[] f, final String key, final Button btn) {
         try {
+            if ("SEV".equals(f[0]) || "GSAI".equals(f[0])) {
+                String r = sendToApp(f[0], f[1]);
+                boolean ok = r.startsWith("Sent to");
+                conns.log(f[0], null, f[1], r, ok);
+                if (ok && key != null) prefs.edit().putBoolean(key, true).apply();
+                if (btn != null) btn.setText(ok ? "✓ Sent" : "Not sent");
+                toast(r);
+                return;
+            }
             if ("BUY".equals(f[0]) && f.length > 4 && f[4].toLowerCase(Locale.US).startsWith("http")) {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(f[4])));
                 conns.log("BUY", null, f[1] + " at " + f[3] + " \u00b7 " + f[4], "Opened the store page. You pay there.", true);
