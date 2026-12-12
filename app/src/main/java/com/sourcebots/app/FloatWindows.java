@@ -115,11 +115,11 @@ final class FloatWindows {
         return open(FloatLogic.title(kind, text, 40), sc, foot, 0.62f, 0.5f, null);
     }
 
-    /** A picture from the tablet, decoded small enough for the screen (at most 2048 px on its longest side). */
+    /** A picture from the tablet, decoded at up to true 4K (3840 px on its longest side, v0.8.3). */
     void openPicture(final Uri uri, final String name) {
         a.bg.execute(() -> {
             Bitmap bm = null; String err = null;
-            try { bm = decode(a, uri, 2048); } catch (Exception e) { err = e.getMessage(); }
+            try { bm = decode(a, uri, FloatLogic.UHD); } catch (Exception e) { err = e.getMessage(); }
             final Bitmap b = bm; final String er = err;
             a.ui.post(() -> {
                 if (b == null) { a.toast("Couldn't open that picture" + (er == null ? "" : ": " + er)); return; }
@@ -364,7 +364,17 @@ final class FloatWindows {
         try (InputStream in = c.getContentResolver().openInputStream(uri)) { BitmapFactory.decodeStream(in, null, o); }
         if (o.outWidth <= 0 || o.outHeight <= 0) throw new Exception("not a picture");
         BitmapFactory.Options d = new BitmapFactory.Options();
-        d.inSampleSize = FloatLogic.sampleSize(o.outWidth, o.outHeight, maxSide);
-        try (InputStream in = c.getContentResolver().openInputStream(uri)) { return BitmapFactory.decodeStream(in, null, d); }
+        d.inSampleSize = FloatLogic.sampleKeepAtLeast(o.outWidth, o.outHeight, maxSide);   // v0.8.3: 4K finish
+        Bitmap bm;
+        try (InputStream in = c.getContentResolver().openInputStream(uri)) { bm = BitmapFactory.decodeStream(in, null, d); }
+        if (bm == null) throw new Exception("not a picture");
+        int side = Math.max(bm.getWidth(), bm.getHeight());
+        if (side > maxSide) {
+            float k = maxSide / (float) side;
+            Bitmap sc = Bitmap.createScaledBitmap(bm, Math.max(1, Math.round(bm.getWidth() * k)), Math.max(1, Math.round(bm.getHeight() * k)), true);
+            if (sc != bm) bm.recycle();
+            bm = sc;
+        }
+        return bm;
     }
 }

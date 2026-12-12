@@ -103,4 +103,14 @@ final class FloatLogic {
         while (Math.max(w, h) / s > maxSide) s *= 2;
         return s;
     }
+
+    /** v0.8.3: 4K finish. The largest power-of-two sample that still keeps the picture at or above maxSide, so it can be scaled down to exactly maxSide (no detail lost to a too-big sample). */
+    static int sampleKeepAtLeast(int w, int h, int maxSide) {
+        int s = 1;
+        while (Math.max(w, h) / (s * 2) >= maxSide) s *= 2;
+        return s;
+    }
+
+    /** v0.8.3: 4K pictures: the longest side used for picture windows (3840 px). */
+    static final int UHD = 3840;
 }

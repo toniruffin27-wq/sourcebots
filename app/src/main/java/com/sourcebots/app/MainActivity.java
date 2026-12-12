@@ -1641,6 +1641,7 @@ public class MainActivity extends Activity {
 
     /** Kate's permission for one Hands task, then it runs with the overlay + Stop button. */
     private void askHands(final Store.Bot bot, final String task) {
+        if (!prefs.getBoolean("screenControl", true)) { toast("Screen control is off in Settings → Access"); return; }   // v0.8.3 toggle
         if (bot == null || task == null || task.length() < 3) { notDone("Describe the task first."); return; }
         if (!handsOn()) { showHands(); return; }
         StringBuilder allowed = new StringBuilder();
@@ -1859,8 +1860,9 @@ public class MainActivity extends Activity {
         final String title = Actions.title(f[0]);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(10), dp(12), dp(10));
-        card.setBackground(rounded(th.night ? c("#CC0A0F24") : c("#F2FFFDF8"), c(GOLD), 14));
+        card.setPadding(dp(16), dp(12), dp(16), dp(12));
+        card.setBackground(rounded(th.night ? c("#CC0A0F24") : c("#F2FFFDF8"), Color.argb(170, 212, 175, 55), 16));
+        card.setElevation(dp(3));   // v0.8.3: clean card surface
         TextView h = new TextView(this);
         h.setText(title == null ? "Unknown action" : title);
         h.setTypeface(serifSC);
@@ -2903,8 +2905,11 @@ public class MainActivity extends Activity {
 
     // ===== Settings: brain choice. Key typed by her at runtime, encrypted with Android Keystore. =====
 
+    static final String SECTION_TAG = "sb-section", SECTION_LINE_TAG = "sb-section-line", SEARCH_TAG = "sb-search";
+
     private void showSettings() {
         LinearLayout box = dialogBox();
+        final LinearLayout searchRow = settingsSearchRow(box);   // v0.8.3: live Search settings at the top
         section(box, "Brain");
         box.addView(dialogTextSmall("For all bots unless a bot has its own setting (Edit bot \u2192 Brain). Paid is off unless you switch it on."));
         final RadioGroup rg = brainPicker(Brain.mode(prefs), false);
@@ -2925,6 +2930,9 @@ public class MainActivity extends Activity {
             lp.topMargin = dp(6);
             box.addView(rm, lp);
         }
+        section(box, "Access");   // v0.8.3 toggles, saved as soon as you flip them
+        box.addView(accessSwitch("Online / web access (web search and browser)", "online"));
+        box.addView(accessSwitch("Screen control and navigation (Hands)", "screenControl"));
         section(box, "App lock");
         box.addView(dialogTextSmall("SourceBots asks for your code when it opens and after 30 seconds in the background."));
         Button cc = goldButton("Change code");
@@ -2968,6 +2976,7 @@ public class MainActivity extends Activity {
         section(box, "Not yet");
         box.addView(dialogTextSmall(NOT_YET));
         addBtn(box, "What works and what's not yet", v -> { closeDialogs(); show("works"); });
+        searchRow.setTag(SEARCH_TAG);
         showThemed(themedDialog("Settings").setView(wrap(box)).setPositiveButton("Save", (x, y) -> {
             int sel = rg.getCheckedRadioButtonId();
             String b = base.getText().toString().trim();
@@ -2987,8 +2996,174 @@ public class MainActivity extends Activity {
         }).setNegativeButton("Cancel", null));
     }
 
+    /** v0.8.3: a "Search settings" field with a clear button; filters the Settings sections live as she types. */
+    private LinearLayout settingsSearchRow(final LinearLayout box) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(2), dp(4), dp(2));
+        row.setBackground(rounded(th.night ? Color.argb(70, 255, 255, 255) : Color.argb(200, 255, 255, 255), Color.argb(170, 212, 175, 55), 22));
+        final EditText q = new EditText(this);
+        q.setHint("Search settings");
+        q.setSingleLine(true);
+        q.setTextSize(15);
+        q.setTextColor(th.dialogText);
+        q.setHintTextColor(th.night ? c("#B0B0B0") : th.hint);
+        q.setBackground(null);
+        q.setContentDescription("Search settings");
+        q.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        row.addView(q, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView clear = new TextView(this);
+        clear.setText("✕");
+        clear.setTextSize(16);
+        clear.setTextColor(th.dialogAccent);
+        clear.setGravity(Gravity.CENTER);
+        clear.setContentDescription("Clear search");
+        clear.setVisibility(View.GONE);
+        clear.setOnClickListener(v -> q.setText(""));
+        row.addView(clear, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        final TextView none = dialogTextSmall("No settings match.");
+        none.setVisibility(View.GONE);
+        q.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                String t = s.toString();
+                clear.setVisibility(t.isEmpty() ? View.GONE : View.VISIBLE);
+                none.setVisibility(filterSettings(box, t) || t.trim().isEmpty() ? View.GONE : View.VISIBLE);
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        box.addView(row, lp);
+        none.setTag(SEARCH_TAG);
+        box.addView(none);
+        return row;
+    }
+
+    /** Shows only the sections whose title or any option text matches; returns whether anything matched. */
+    private boolean filterSettings(LinearLayout box, String query) {
+        String qq = query == null ? "" : query.trim().toLowerCase(Locale.US);
+        java.util.List<java.util.List<View>> groups = new ArrayList<>();
+        java.util.List<View> cur = null;
+        for (int i = 0; i < box.getChildCount(); i++) {
+            View v = box.getChildAt(i);
+            if (SEARCH_TAG.equals(v.getTag())) continue;
+            if (SECTION_TAG.equals(v.getTag()) || cur == null) { cur = new ArrayList<>(); groups.add(cur); }
+            cur.add(v);
+        }
+        boolean any = false;
+        for (java.util.List<View> g : groups) {
+            boolean hit = qq.isEmpty();
+            if (!hit) for (View v : g) if (viewText(v).toLowerCase(Locale.US).contains(qq)) { hit = true; break; }
+            for (View v : g) v.setVisibility(hit ? View.VISIBLE : View.GONE);
+            any |= hit;
+        }
+        return any;
+    }
+
+    private static String viewText(View v) {
+        StringBuilder b = new StringBuilder();
+        if (v instanceof EditText) { CharSequence h = ((EditText) v).getHint(); if (h != null) b.append(h).append(' '); CharSequence d = v.getContentDescription(); if (d != null) b.append(d).append(' '); }
+        else if (v instanceof TextView) b.append(((TextView) v).getText()).append(' ');
+        else if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) b.append(viewText(g.getChildAt(i))); }
+        return b.toString();
+    }
+
+    private android.widget.Switch accessSwitch(String text, final String key) {
+        android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setText(text);
+        sw.setTextColor(th.dialogText);
+        sw.setTextSize(15);
+        sw.setPadding(0, dp(8), 0, dp(8));
+        sw.setChecked(prefs.getBoolean(key, true));
+        sw.setOnCheckedChangeListener((b, on) -> { prefs.edit().putBoolean(key, on).apply(); conns.log("SETTINGS", null, text, on ? "on" : "off", true); });
+        return sw;
+    }
+
+    /** v0.8.3: free web search (DuckDuckGo, strict safe search kp=1, no key, no cost). images: the image results page. */
+    static String searchUrl(String q, boolean images) {
+        String e;
+        try { e = java.net.URLEncoder.encode(q.trim(), "UTF-8"); } catch (Exception x) { e = q.trim(); }
+        return images ? "https://duckduckgo.com/?q=" + e + "&iax=images&ia=images&kp=1" : "https://html.duckduckgo.com/html/?q=" + e + "&kp=1";
+    }
+
+    private void webSearchDialog(final boolean images) {
+        if (!prefs.getBoolean("online", true)) { toast("Online access is off in Settings → Access"); return; }
+        LinearLayout box = dialogBox();
+        final EditText q = field(box, images ? "Find pictures of" : "Search the web for", "", false);
+        box.addView(dialogTextSmall("Free DuckDuckGo search with safe search set to strict. Opens in the in-app browser."));
+        showThemed(themedDialog(images ? "Web pictures" : "Web search").setView(wrap(box)).setPositiveButton("Search", (x, y) -> {
+            String t = q.getText().toString().trim();
+            if (!t.isEmpty()) openBrowser(searchUrl(t, images));
+        }).setNegativeButton("Cancel", null));
+    }
+
+    /** v0.8.3: in-app browser (WebView). https only, no saved passwords; pages open inside it. */
+    void openBrowser(String url) {
+        if (!prefs.getBoolean("online", true)) { toast("Online access is off in Settings → Access"); return; }
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        final EditText addr = new EditText(this);
+        addr.setSingleLine(true); addr.setTextSize(14); addr.setTextColor(th.dialogText);
+        addr.setText(url == null ? "https://duckduckgo.com/?kp=1" : url);
+        addr.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        col.addView(addr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final android.webkit.WebView wv = new android.webkit.WebView(this);
+        android.webkit.WebSettings ws = wv.getSettings();
+        ws.setJavaScriptEnabled(true); ws.setDomStorageEnabled(true); ws.setLoadWithOverviewMode(true); ws.setUseWideViewPort(true);
+        ws.setBuiltInZoomControls(true); ws.setDisplayZoomControls(false); ws.setAllowFileAccess(false);
+        ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        wv.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView v, android.webkit.WebResourceRequest r) {
+                String u = r.getUrl().toString();
+                if (u.startsWith("https://") || u.startsWith("http://")) return false;
+                return true;   // no intents or other schemes from web pages
+            }
+            @Override public void onPageFinished(android.webkit.WebView v, String u) { addr.setText(u); }
+        });
+        int h = (int) (getResources().getDisplayMetrics().heightPixels * 0.72f);
+        col.addView(wv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
+        addr.setOnEditorActionListener((v, a, e) -> {
+            String t = addr.getText().toString().trim();
+            if (t.isEmpty()) return true;
+            wv.loadUrl(t.startsWith("http") ? t : (t.contains(".") && !t.contains(" ") ? "https://" + t : searchUrl(t, false)));
+            return true;
+        });
+        wv.loadUrl(addr.getText().toString());
+        AlertDialog d = showThemed(themedDialog("Browser").setView(col).setPositiveButton("Close", null)
+                .setNeutralButton("Back", null).setNegativeButton("Open outside", (x, y) -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(wv.getUrl()))); } catch (Exception ignored) {} }));
+        d.setOnDismissListener(x -> { dialogs.remove(d); wv.destroy(); });
+        Button back = d.getButton(AlertDialog.BUTTON_NEUTRAL);
+        if (back != null) back.setOnClickListener(v -> { if (wv.canGoBack()) wv.goBack(); });
+        if (d.getWindow() != null) d.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    /** v0.8.3: search every bot's chat at once. */
+    private void crossBotSearch() {
+        LinearLayout box = dialogBox();
+        final EditText q = field(box, "Search all bots' chats for", "", false);
+        showThemed(themedDialog("Search all bots").setView(wrap(box)).setPositiveButton("Search", (x, y) -> {
+            String t = q.getText().toString().trim().toLowerCase(Locale.US);
+            if (t.isEmpty()) return;
+            StringBuilder b = new StringBuilder(); int n = 0;
+            for (Store.Bot bot : store.bots) for (Store.Msg mm : store.messages(bot.id)) {
+                if (mm.text != null && mm.text.toLowerCase(Locale.US).contains(t) && n < 60) {
+                    String one = mm.text.replaceAll("\\s+", " ");
+                    b.append("\u2022 ").append(bot.name).append(" (").append(mm.role).append("): ").append(one.length() > 180 ? one.substring(0, 180) + "\u2026" : one).append("\n\n"); n++;
+                }
+            }
+            final String res = n == 0 ? "Nothing found." : n + " match" + (n == 1 ? "" : "es") + (n >= 60 ? " (first 60)" : "") + ":\n\n" + b;
+            showThemed(themedDialog("Search all bots").setView(wrap(withText(res))).setPositiveButton("Copy", (x2, y2) -> copy(res)).setNegativeButton("Close", null));
+        }).setNegativeButton("Cancel", null));
+    }
+
     private void showOverflow(View anchor) {
         PopupMenu pm = new PopupMenu(this, anchor);
+        pm.getMenu().add(0, 37, 0, "Web search…");
+        pm.getMenu().add(0, 38, 0, "Web pictures (safe search)…");
+        pm.getMenu().add(0, 39, 0, "Browser…");
+        pm.getMenu().add(0, 40, 0, "Search all bots…");
         pm.getMenu().add(0, 10, 0, "Email…");
         pm.getMenu().add(0, 11, 0, "Post…");
         pm.getMenu().add(0, 12, 0, "Buy…");
@@ -3041,6 +3216,10 @@ public class MainActivity extends Activity {
             else if (id == 34) openVault(null, null);
             else if (id == 35) new PayUi(this).show();
             else if (id == 36) new RundownUi(this).show();
+            else if (id == 37) webSearchDialog(false);
+            else if (id == 38) webSearchDialog(true);
+            else if (id == 39) openBrowser(null);
+            else if (id == 40) crossBotSearch();
             else if (id == 1) show("works");
             else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.9 (UNTESTED on a device).\nNew in 0.7.9: Great Source can send something to a named bot (\"send that to my bot Robert\"). After the app lock it goes to the nearest bot name, or asks which bot. It starts the bot only if Android confirms it came from the real Great Source app and you allowed it in Permissions; otherwise it waits as a draft for SEND. Buy, Delete, Install, Hands, Termux and app builds still stop for your tap.\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
@@ -3055,8 +3234,8 @@ public class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setContentDescription(label);
         b.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
-        lp.topMargin = dp(6);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        lp.topMargin = dp(8);
         box.addView(b, lp);
     }
 
@@ -3656,8 +3835,8 @@ public class MainActivity extends Activity {
     }
 
     GradientDrawable goldFill() {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{c("#F3D27A"), c(GOLD), c("#B8902E")});
-        g.setCornerRadius(dp(12));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{c("#F6DC8E"), c(GOLD), c("#B8902E")});
+        g.setCornerRadius(dp(14));
         g.setStroke(dp(1), th.night ? c("#FFE9A8") : c("#A8842A"));
         return g;
     }
@@ -3669,7 +3848,11 @@ public class MainActivity extends Activity {
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         b.setMinWidth(dp(64));
         b.setMinimumWidth(dp(64));
-        b.setPadding(dp(14), 0, dp(14), 0);
+        b.setPadding(dp(18), 0, dp(18), 0);
+        b.setTextSize(14.5f);
+        b.setLetterSpacing(0.02f);
+        b.setStateListAnimator(null);
+        b.setElevation(dp(2));   // v0.8.3: subtle elevation on every gold button
         b.setBackground(goldFill());
         return b;
     }
@@ -3684,7 +3867,7 @@ public class MainActivity extends Activity {
 
     private GradientDrawable bubbleBg(boolean assistant) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, assistant ? new int[]{th.asstA, th.asstB} : new int[]{th.userA, th.userB});
-        g.setCornerRadius(dp(16));
+        g.setCornerRadius(dp(18)   /* v0.8.3: polished bubbles */);
         g.setStroke(Math.max(1, (int) ((assistant ? 1f : th.userStrokeDp) * dens)), assistant ? th.asstStroke : th.userStroke);
         return g;
     }
@@ -3718,9 +3901,10 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(titleText);
         t.setTextColor(th.dialogAccent);
-        t.setTextSize(20);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(20), dp(16), dp(20), dp(4));
+        t.setTextSize(21);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        t.setLetterSpacing(0.01f);
+        t.setPadding(dp(24), dp(20), dp(24), dp(6));
         int style = th.night ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert;
         return new AlertDialog.Builder(this, style).setCustomTitle(t);
     }
@@ -3754,15 +3938,15 @@ public class MainActivity extends Activity {
     /** A dialog window background: the spectrum plus the wash that keeps text readable. */
     android.graphics.drawable.Drawable dialogBackground() {
         GradientDrawable wash = new GradientDrawable();
-        wash.setColor(th.dialogScrim); wash.setCornerRadius(dp(14)); wash.setStroke(dp(1), c(GOLD));
-        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{skyDrawable(14), wash});
+        wash.setColor(th.dialogScrim); wash.setCornerRadius(dp(18)); wash.setStroke(dp(1), Color.argb(200, 212, 175, 55));   // v0.8.3: softer rim, rounder card
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{skyDrawable(18), wash});
         return ld;
     }
 
     LinearLayout dialogBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), 0, dp(20), dp(8));
+        box.setPadding(dp(24), 0, dp(24), dp(12));   // v0.8.3: consistent padding on every screen
         return box;
     }
 
@@ -3775,7 +3959,8 @@ public class MainActivity extends Activity {
         m.setText(s);
         m.setTextColor(th.dialogText);
         m.setTextSize(15);
-        m.setPadding(dp(20), dp(8), dp(20), dp(8));
+        m.setLineSpacing(0, 1.12f);
+        m.setPadding(dp(24), dp(8), dp(24), dp(8));
         return m;
     }
 
@@ -3784,7 +3969,8 @@ public class MainActivity extends Activity {
         m.setText(s);
         m.setTextColor(th.dialogText);
         m.setTextSize(14);
-        m.setPadding(0, dp(6), 0, dp(2));
+        m.setLineSpacing(0, 1.12f);
+        m.setPadding(0, dp(6), 0, dp(4));
         return m;
     }
 
@@ -3805,6 +3991,8 @@ public class MainActivity extends Activity {
         e.setHintTextColor(th.night ? c("#B0B0B0") : th.hint);
         e.setBackgroundTintList(ColorStateList.valueOf(c(GOLD)));
         e.setSingleLine(true);
+        e.setTextSize(15);
+        e.setPadding(dp(4), dp(10), dp(4), dp(10));   // v0.8.3: consistent field spacing
         e.setContentDescription(label);
         if (password) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         parent.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -3816,12 +4004,15 @@ public class MainActivity extends Activity {
         t.setText(title);
         t.setTextColor(th.dialogAccent);
         t.setTypeface(serifSC);
-        t.setTextSize(19);
-        t.setPadding(0, dp(18), 0, dp(2));
+        t.setTextSize(20);
+        t.setLetterSpacing(0.03f);
+        t.setPadding(0, dp(22), 0, dp(4));
         t.setAccessibilityHeading(true);
+        t.setTag(SECTION_TAG);   // v0.8.3: Settings search groups options by section
         parent.addView(t);
         View line = new View(this);
-        line.setBackgroundColor(Color.argb(110, 212, 175, 55));
+        line.setTag(SECTION_LINE_TAG);
+        line.setBackgroundColor(Color.argb(90, 212, 175, 55));
         parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
         return t;
     }

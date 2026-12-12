@@ -54,6 +54,11 @@ public class FloatLogicTest {
         eq(FloatLogic.sampleSize(4000, 3000, 2048), 2, "sample 2");
         eq(FloatLogic.sampleSize(9000, 3000, 2048), 8, "sample 8");
         eq(FloatLogic.sampleSize(1000, 800, 2048), 1, "no sampling");
+        eq(FloatLogic.UHD, 3840, "v0.8.3: 4K picture windows");
+        eq(FloatLogic.sampleKeepAtLeast(8000, 6000, 3840), 2, "4K: 8000 -> 4000, then scaled to 3840");
+        eq(FloatLogic.sampleKeepAtLeast(16000, 9000, 3840), 4, "4K: 16000 -> 4000");
+        eq(FloatLogic.sampleKeepAtLeast(3000, 2000, 3840), 1, "4K: smaller picture not sampled");
+        eq(FloatLogic.sampleKeepAtLeast(7679, 100, 3840), 1, "4K: never below 3840 after sampling");
         System.out.println("FloatLogicTest PASS (" + n + " checks)");
     }
 }
