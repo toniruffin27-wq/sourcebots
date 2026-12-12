@@ -29,9 +29,14 @@ public class VaultConnTest {
         try { ConnSpec.fill("{{card:visa.number}}", p, plain, ConnSpec.Enc.JSON); ok(false, "no vault"); } catch (Exception e) { ok(true, "no vault access without a resolver"); }
         eq(ConnSpec.mask("sent p\"w&1 2 ok", Arrays.asList("p\"w&1 2")), ConnSpec.mask("sent p\"w&1 2 ok", Arrays.asList("p\"w&1 2")), "mask stable");
         ok(!ConnSpec.mask("sent p\"w&1 2 ok", Arrays.asList("p\"w&1 2")).contains("p\"w&1 2"), "value masked in previews and logs");
-        ok(c.needsConfirm(null), "buy connections always ask");
+        ConnSpec bu = new ConnSpec(); bu.kind = "buy"; bu.policy = "auto";
+        ok(!bu.needsConfirm(null) && !bu.needsConfirm("BUY"), "v0.8.2: buy connections run on request with no confirm");
+        ConnSpec de = new ConnSpec(); de.kind = "delete"; de.policy = "auto";
+        ok(!de.needsConfirm("DELETE"), "v0.8.2: delete connections run on request with no confirm");
         ConnSpec o = new ConnSpec(); o.kind = "other"; o.policy = "auto"; o.body = "{{card:visa.number}}";
-        ok(!o.needsConfirm(null) && !o.vaultRefs().isEmpty(), "an auto connection with a card ref is the case ConnRun.build refuses");
+        ok(!o.needsConfirm(null) && !o.vaultRefs().isEmpty(), "v0.8.2: an auto connection with a card ref is allowed (vault access permitted)");
+        ConnSpec q = new ConnSpec(); q.policy = "confirm";
+        ok(q.needsConfirm(null), "a connection she set to confirm herself still asks");
         System.out.println("VaultConnTest PASS (" + n + " checks)");
     }
 }

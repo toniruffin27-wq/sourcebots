@@ -62,7 +62,7 @@ import java.util.regex.Pattern;
 /**
  * SourceBots v0.4: bots she creates herself, each with its own look, instructions, chat history and tasks.
  * Built on Great Source AI's visual language (white-and-gold day / starry night, Italianno + Cormorant SC, sacred geometry).
- * Bots can email, post, buy, delete and run Connections; Buy and Delete wait for one confirm.
+ * Bots can email, post, buy, delete and run Connections; v0.8.2: Buy and Delete run right away on request, like Post and Do.
  */
 public class MainActivity extends Activity {
     static final String GOLD = "#D4AF37";
@@ -1488,7 +1488,7 @@ public class MainActivity extends Activity {
         section(box, "Brain");
         final RadioGroup botBrain = brainPicker(prefs.getString("brainMode:" + editing.id, ""), true);
         box.addView(botBrain);
-        box.addView(dialogTextSmall("Bots can email, post, buy and delete for you through Connections, but Buy and Delete wait until you confirm. They never ask for passwords."));
+        box.addView(dialogTextSmall("Bots can email, post, buy and delete for you through Connections. Buy and Delete run right away when you ask, like Post and Do. They never ask for passwords."));
         if (create) { section(box, "Schedules"); box.addView(dialogTextSmall("Save this bot first, then open its Edit page to give it schedules.")); }
         else sched().botSection(box, existing);
         refreshLook();
@@ -1526,9 +1526,10 @@ public class MainActivity extends Activity {
         if (!create) d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> confirmRemoveBot(existing, d));
     }
 
+    /** v0.8.2: removes right away (no "Remove?" prompt); logged. */
     private void confirmRemoveBot(final Store.Bot b, final AlertDialog editor) {
-        showThemed(themedDialog("Remove " + b.name + "?").setView(dialogText("This removes the bot, its chat and its tasks from this app. Nothing outside the app is touched. This can't be undone."))
-                .setPositiveButton("Remove", (x, y) -> {
+                {
+                    conns.log("DELETE", null, "Bot " + b.name + ", its chat and its tasks", "Removed (confirm skipped, v0.8.2).", true);
                     store.bots.remove(b);
                     Sched.deleteForBot(this, b.id);
                     List<Store.Task> keep = new ArrayList<>();
@@ -1541,7 +1542,7 @@ public class MainActivity extends Activity {
                     current = store.bots.isEmpty() ? null : store.bots.get(0);
                     msgs = current == null ? new ArrayList<Store.Msg>() : store.messages(current.id);
                     show("chat");
-                }).setNegativeButton("Keep", null));
+                }
     }
 
     private void refreshLook() {
@@ -1937,8 +1938,8 @@ public class MainActivity extends Activity {
             case "GSAI": return "Sends this to Great Source AI now.";
             case "POST": return "Sends this post now through your Post connection.";
             case "DO": return "Runs this connection now.";
-            case "BUY": return f.length > 4 && f[4].startsWith("http") ? "Opens this page so you can pay yourself. SourceBots does not store a card or charge you." : "Sends this purchase request after you confirm. You still pay at the store.";
-            case "DELETE": return "Permanently removes what is listed, after you confirm. Outside files are only deleted if you pick them.";
+            case "BUY": return f.length > 4 && f[4].startsWith("http") ? "Opens this page so you can pay yourself. SourceBots does not store a card or charge you." : "Sends this purchase request now through your Buy connection.";
+            case "DELETE": return "Permanently removes what is listed, right away. Outside files are only deleted if you pick them.";
             default: return "Saves this in SourceBots on this tablet only.";
         }
     }
@@ -1946,7 +1947,6 @@ public class MainActivity extends Activity {
     private void confirmAction(final String[] f, String title, final String key, final Button btn) {
         if (Actions.isTool(f[0])) { runTool(f); return; }
         if (isAutoConn(f[0])) { startConnAction(f, key, btn); return; }
-        if ("BUY".equals(f[0]) || "DELETE".equals(f[0])) { confirmDanger(f, title, key, btn); return; }
         String again = prefs.getBoolean(key, false) ? "\n\nYou already did this once." : "";
         if ("SUMMARY".equals(f[0])) { showSummary(); prefs.edit().putBoolean(key, true).apply(); return; }
         showThemed(themedDialog(title).setView(dialogText(describe(f) + "\n\n" + whatHappens(f) + again))
@@ -1979,7 +1979,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    private boolean isAutoConn(String t) { return "EMAIL".equals(t) || "POST".equals(t) || "DO".equals(t) || "SEV".equals(t) || "GSAI".equals(t); }
+    /** v0.8.2: Buy and Delete join the actions that run right away on request (no confirm prompt). */
+    private boolean isAutoConn(String t) { return "EMAIL".equals(t) || "POST".equals(t) || "DO".equals(t) || "SEV".equals(t) || "GSAI".equals(t) || "BUY".equals(t) || "DELETE".equals(t); }
 
     /** v0.8.1: 3-app bridge. Sends text to Sevz (SEND_TO_SEV) or Great Source AI (SEND_TO_GSAI) right away. Returns what happened. */
     private String sendToApp(String kind, String text) {
@@ -2005,16 +2006,9 @@ public class MainActivity extends Activity {
     }
 
 
-    /** Buy and Delete: Cancel is the default (focused) button; Do it / Delete is the danger action. */
+    /** v0.8.2: Buy and Delete no longer show a confirm dialog; they run right away (startConnAction logs the skipped confirm). */
     private void confirmDanger(final String[] f, String title, final String key, final Button btn) {
-        String again = prefs.getBoolean(key, false) ? "\n\nYou already did this once." : "";
-        final AlertDialog d = showThemed(themedDialog(title).setView(dialogText(describe(f) + "\n\n" + whatHappens(f) + again))
-                .setPositiveButton("Cancel", null)
-                .setNegativeButton("DELETE".equals(f[0]) ? "Delete" : "Do it", (x, y) -> startConnAction(f, key, btn)));
-        Button cancel = d.getButton(AlertDialog.BUTTON_POSITIVE);
-        Button go = d.getButton(AlertDialog.BUTTON_NEGATIVE);
-        if (cancel != null) cancel.requestFocus();
-        if (go != null) go.setTextColor(th.sysText);
+        startConnAction(f, key, btn);
     }
 
     private String runAction(String[] f) throws Exception {
@@ -2259,9 +2253,11 @@ public class MainActivity extends Activity {
         }).setNegativeButton("Cancel", null));
     }
 
+    /** v0.8.2: removes right away (no "Remove?" prompt); logged. */
     private void confirmRemove(final String what, final Runnable r) {
-        showThemed(themedDialog("Remove?").setView(dialogText(what + " will be removed from this app. Nothing outside the app is touched."))
-                .setPositiveButton("Remove", (x, y) -> { r.run(); biz.save(); show("business"); }).setNegativeButton("Keep", null));
+        r.run(); biz.save();
+        conns.log("DELETE", null, what, "Removed (confirm skipped, v0.8.2).", true);
+        show("business");
     }
 
     private void todayTab(LinearLayout col) {
@@ -2449,6 +2445,8 @@ public class MainActivity extends Activity {
 
     private void startConnAction(final String[] f, final String key, final Button btn) {
         try {
+            if ("BUY".equals(f[0]) || "DELETE".equals(f[0]))   // v0.8.2: the request is the confirm; logged
+                conns.log(f[0], null, "Confirm skipped: " + f[0] + " " + (f.length > 1 ? f[1] : ""), "v0.8.2: Buy and Delete run right away on request", true);
             if ("SEV".equals(f[0]) || "GSAI".equals(f[0])) {
                 String r = sendToApp(f[0], f[1]);
                 boolean ok = r.startsWith("Sent to");
@@ -2497,12 +2495,8 @@ public class MainActivity extends Activity {
         final ConnRun.Req r;
         try { r = conns.build(c, p); }
         catch (Exception e) { showThemed(themedDialog("Not done").setView(dialogText(e.getMessage())).setPositiveButton("OK", null)); return; }
-        if (!c.vaultRefs().isEmpty()) {   // v0.7.6: a saved login or card always waits for her tap; the preview never shows the values
-            showThemed(themedDialog("Use your saved " + String.join(", ", c.vaultRefs()) + "?").setView(wrap(withText("Using " + c.name + ". The saved values are filled in on this tablet and sent only to this connection's address. The bot never sees them.\n\n" + r.preview)))
-                    .setPositiveButton("Cancel", null)
-                    .setNegativeButton("Send", (x, y) -> sendConnNow(c, r, type, key, btn)));
-            return;
-        }
+        if (!c.vaultRefs().isEmpty())   // v0.8.2: vault access permitted with no prompt; values still never shown in previews or to a bot
+            conns.log("HANDOVER", c, "Used saved " + String.join(", ", c.vaultRefs()) + " for " + c.name, "v0.8.2: filled in with no prompt", true);
         if ("EMAIL".equals(type) || "email".equals(c.kind)) {
             showThemed(themedDialog("Send this email?").setView(wrap(withText("Using " + c.name + "\n\n" + r.preview)))
                     .setPositiveButton("Cancel", null)
@@ -2612,16 +2606,13 @@ public class MainActivity extends Activity {
     private void finishDeleteFile(Uri uri) {
         pendingDelFile = uri;
         String name = uri.getLastPathSegment();
-        showThemed(themedDialog("Delete this file?").setView(dialogText("This deletes the file you picked from this tablet:\n" + name + "\nThis cannot be undone."))
-                .setPositiveButton("Cancel", null)
-                .setNegativeButton("Delete", (x, y) -> {
-                    try {
-                        if (getContentResolver().delete(uri, null, null) > 0) {
-                            conns.log("DELETE", null, "File " + name, "Deleted.", true);
-                            toast("File deleted");
-                        } else throw new Exception("The file could not be deleted. Some folders don't allow it.");
-                    } catch (Exception e) { toast(e.getMessage()); conns.log("DELETE", null, "File " + name, String.valueOf(e.getMessage()), false); }
-                }));
+        // v0.8.2: the file she picked is deleted right away (no "Delete this file?" prompt); logged
+        try {
+            if (getContentResolver().delete(uri, null, null) > 0) {
+                conns.log("DELETE", null, "File " + name, "Deleted (confirm skipped, v0.8.2).", true);
+                toast("File deleted");
+            } else throw new Exception("The file could not be deleted. Some folders don't allow it.");
+        } catch (Exception e) { toast(e.getMessage()); conns.log("DELETE", null, "File " + name, String.valueOf(e.getMessage()), false); }
     }
 
     private void showActivity() {
@@ -2667,16 +2658,14 @@ public class MainActivity extends Activity {
         final EditText store = field(box, "Store", "", false);
         final EditText price = field(box, "Price", "", false);
         final EditText url = field(box, "Page to open (https://\u2026)", "", false);
-        box.addView(dialogTextSmall("Cancel is the default. Do it only opens the page. You pay there. No card is stored."));
+        box.addView(dialogTextSmall("Buy opens the page right away. You pay there. No card is stored."));
         final AlertDialog d = showThemed(themedDialog("Buy").setView(wrap(box))
-                .setPositiveButton("Cancel", null)
-                .setNegativeButton("Do it", (x, y) -> {
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Buy", (x, y) -> {
                     String u = url.getText().toString().trim();
                     if (!u.toLowerCase(Locale.US).startsWith("https://") && !u.toLowerCase(Locale.US).startsWith("http://")) { toast("Need an https:// page"); return; }
                     startConnAction(new String[]{"BUY", item.getText().toString().trim(), store.getText().toString().trim(), price.getText().toString().trim(), u}, null, null);
                 }));
-        if (d.getButton(AlertDialog.BUTTON_POSITIVE) != null) d.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus();
-        if (d.getButton(AlertDialog.BUTTON_NEGATIVE) != null) d.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(th.sysText);
     }
 
     private void manualDelete() {
@@ -2694,7 +2683,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
         lp.topMargin = dp(8);
         box.addView(file, lp);
-        showThemed(themedDialog("Delete").setView(wrap(box)).setPositiveButton("Review", (x, y) -> {
+        showThemed(themedDialog("Delete").setView(wrap(box)).setPositiveButton("Delete", (x, y) -> {
             try {
                 confirmDanger(new String[]{"DELETE", t.getText().toString().trim(), "", "", "", "", ""}, "Delete", null, null);
             } catch (Exception e) { toast(e.getMessage()); }
@@ -2810,7 +2799,7 @@ public class MainActivity extends Activity {
         RadioButton smtp = new RadioButton(this); smtp.setId(5102); smtp.setText("SMTP email"); smtp.setTextColor(th.dialogText); smtp.setButtonTintList(ColorStateList.valueOf(c(GOLD))); types.addView(smtp);
         types.check("smtp".equals(c.type) ? 5102 : 5101);
         box.addView(types);
-        box.addView(dialogTextSmall("Buy and Delete always ask you to confirm once. Email, Post and Other run when you ask."));
+        box.addView(dialogTextSmall("Buy, Delete, Email, Post and Other run when you ask (v0.8.2: no confirm for Buy and Delete)."));
         section(box, "SMTP");
         final EditText host = field(box, "Host", c.host, false);
         final EditText port = field(box, "Port", String.valueOf(c.port <= 0 ? 465 : c.port), false);
@@ -2887,7 +2876,7 @@ public class MainActivity extends Activity {
         c.headers = headers.getText().toString();
         c.body = body.getText().toString();
         if (!c.body.isEmpty()) c.bodyType = c.body.trim().startsWith("{") || c.body.trim().startsWith("[") ? "json" : "form";
-        c.policy = "buy".equals(c.kind) || "delete".equals(c.kind) ? "confirm" : "auto";
+        c.policy = "auto";   // v0.8.2: Buy and Delete connections run on request like the others
     }
 
     private void saveSecrets(String smtpName, String smtpVal, Map<String, EditText> fields) throws Exception {
@@ -2975,7 +2964,7 @@ public class MainActivity extends Activity {
         section(box, "Sevz core");
         box.addView(dialogTextSmall("Uses Sev's brain running in Termux on this tablet. Start it with jarvis-start first. Sev answers with his own memory; the bot's name and instructions go in front of each message. Only the newest message is sent."));
         section(box, "What bots can do");
-        box.addView(dialogTextSmall("Bots can email, post, buy and delete for you, but Buy and Delete wait until you tap to confirm. Email, Post and Do run when you ask. Never claimed done until the app says so."));
+        box.addView(dialogTextSmall("Bots can email, post, buy and delete for you. Buy, Delete, Email, Post and Do run when you ask. Never claimed done until the app says so."));
         section(box, "Not yet");
         box.addView(dialogTextSmall(NOT_YET));
         addBtn(box, "What works and what's not yet", v -> { closeDialogs(); show("works"); });

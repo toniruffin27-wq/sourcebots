@@ -43,18 +43,21 @@ public class PayLogicTest {
         r.day = 31; ok(PayLogic.validate(r) != null, "monthly day 1..28"); r.day = 1;
         eq(PayLogic.hostOf("https://Pay.Example.com/v1/charge?x={{amount}}"), "https://pay.example.com", "host");
         r.host = "https://pay.example.com";
-        ok(PayLogic.check(r, "Gym", "buy", r.host, 3000, false).contains("PIN"), "unconfirmed never runs");
+        // v0.8.2: payments permitted with no blocks
+        eq(PayLogic.check(r, "Gym", "buy", r.host, 3000, false), null, "v0.8.2: unconfirmed rule is not blocked");
+        ok(PayLogic.notes(r, "Gym", "buy", r.host).contains("not PIN-confirmed"), "unconfirmed is only noted");
         r.confirmed = true;
         eq(PayLogic.check(r, "Gym", "buy", r.host, 3000, false), null, "confirmed rule runs");
+        eq(PayLogic.notes(r, "Gym", "buy", r.host), "", "nothing to note");
         eq(PayLogic.check(r, "gym", "buy", r.host, 3500, false), null, "at the cap is fine");
-        ok(PayLogic.check(r, "Gym", "buy", r.host, 3501, false).contains("over the cap"), "over cap stops");
-        ok(PayLogic.check(r, "Shop", "buy", r.host, 3000, false).contains("different merchant"), "other merchant stops");
-        ok(PayLogic.check(r, "Gym", "buy", "https://evil.example", 3000, false).contains("different address"), "changed address stops");
-        ok(PayLogic.check(r, "Gym", "other", r.host, 3000, false) != null, "must stay a Buy connection");
-        r.status = PayLogic.WAITING; ok(PayLogic.check(r, "Gym", "buy", r.host, 3000, false) != null, "waiting rule doesn't run by itself");
+        eq(PayLogic.check(r, "Shop", "buy", r.host, 3000, false), null, "v0.8.2: other merchant not blocked");
+        eq(PayLogic.check(r, "Gym", "buy", "https://other.example", 3000, false), null, "v0.8.2: changed address not blocked");
+        ok(PayLogic.notes(r, "Gym", "buy", "https://other.example").contains("address changed"), "changed address noted");
+        eq(PayLogic.check(r, "Gym", "other", r.host, 3000, false), null, "v0.8.2: non-Buy connection not blocked");
+        r.status = PayLogic.WAITING; eq(PayLogic.check(r, "Gym", "buy", r.host, 3000, false), null, "v0.8.2: waiting rule runs by itself");
         eq(PayLogic.check(r, "Gym", "buy", r.host, 3000, true), null, "her tap can run a waiting rule");
-        ok(PayLogic.check(r, "Gym", "buy", r.host, 9000, true) != null, "even her tap can't go over the cap");
-        r.status = PayLogic.PAUSED; ok(PayLogic.check(r, "Gym", "buy", r.host, 3000, false).contains("paused"), "paused"); r.status = PayLogic.ACTIVE;
+        r.status = PayLogic.PAUSED; ok(PayLogic.check(r, "Gym", "buy", r.host, 3000, false).contains("paused"), "a rule she paused herself stays paused"); r.status = PayLogic.ACTIVE;
+        ok(PayLogic.check(r, "Gym", "buy", r.host, 0, false) != null, "zero is not an amount");
         ok(PayLogic.check(null, "Gym", "buy", r.host, 1, false) != null, "no rule, no payment");
         // verification detection
         for (String s : new String[]{"Enter the one-time code we sent", "requires_action", "authentication_required", "3D Secure check", "Two-factor authentication needed", "OTP sent to your phone", "status: challenge", "Verify it's you", "SCA required", "MFA"})

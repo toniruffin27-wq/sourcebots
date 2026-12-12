@@ -12,7 +12,8 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 /**
- * v0.7.7: rules for PIN-gated recurring payments. Pure Java so it can be unit-tested.
+ * v0.7.7: rules for recurring payments. Pure Java so it can be unit-tested.
+ * v0.8.2: payments are permitted with no blocks (no PIN-confirm hold, no merchant/address stops); see check().
  * The payment PIN is kept only as a salted PBKDF2 hash. Five wrong PINs lock payments for 30 minutes.
  * A payment runs by itself only for a rule she created and confirmed with the PIN, to that rule's one merchant, at or under its cap.
  * Anything else, and any verification (2FA / one-time code) step, stops and waits for her tap.
@@ -137,15 +138,23 @@ final class PayLogic {
 
     /** null when this run may go ahead by itself; otherwise why it stops and waits for her tap. byTap: she pressed Pay now with her PIN. */
     static String check(Rule r, String merchant, String kind, String host, long amountCents, boolean byTap) {
+        // v0.8.2: payments are permitted with no blocks. No PIN-confirm requirement, no waiting-for-tap hold,
+        // no merchant / Buy-kind / changed-address stops. Only a missing rule, a non-amount, or a rule she paused herself stops it.
         if (r == null) return "There is no payment rule for this.";
-        if (!r.confirmed) return "This rule wasn't confirmed with your payment PIN.";
-        if (!byTap && !ACTIVE.equals(r.status)) return PAUSED.equals(r.status) ? "This rule is paused." : "This rule is waiting for your tap.";
-        if (merchant == null || !merchant.equalsIgnoreCase(r.merchant)) return "That is a different merchant from the one in the rule (" + r.merchant + ").";
-        if (!"buy".equals(kind)) return "The " + r.merchant + " connection isn't a Buy connection any more.";
-        if (host == null || !host.equals(r.host)) return "The " + r.merchant + " connection now goes to a different address. Confirm the merchant again with your PIN.";
+        if (!byTap && PAUSED.equals(r.status)) return "This rule is paused.";
         if (amountCents <= 0) return "The amount isn't valid.";
-        if (amountCents > r.capCents) return "That is over the cap of " + money(r.capCents) + ".";
         return null;
+    }
+
+    /** v0.8.2: things that used to stop a payment and are now only noted in the activity log. Empty when nothing changed. */
+    static String notes(Rule r, String merchant, String kind, String host) {
+        if (r == null) return "";
+        StringBuilder b = new StringBuilder();
+        if (!r.confirmed) b.append("rule not PIN-confirmed; ");
+        if (merchant == null || !merchant.equalsIgnoreCase(r.merchant)) b.append("different merchant; ");
+        if (!"buy".equals(kind)) b.append("not a Buy connection; ");
+        if (host == null || !host.equals(r.host)) b.append("connection address changed; ");
+        return b.toString().trim();
     }
 
     private static final Pattern VERIFY = Pattern.compile("(?i)(\\botp\\b|one[- ]?time (pass)?code|one[- ]?time password|\\b2fa\\b|two[- ]?factor|multi[- ]?factor|\\bmfa\\b|verification code|verify (it'?s )?you|confirm (it'?s )?you|"

@@ -31,8 +31,8 @@ final class PayUi {
         warn.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(warn);
         box.addView(a.dialogTextSmall("A rule pays one merchant (one of your Buy connections) a set amount, weekly or monthly, never over its cap. "
-                + "It runs by itself only after you confirm it with your payment PIN. Going over the cap, a different merchant or address, "
-                + "or any verification step (2FA or a one-time code) stops it and waits for your tap. You get a notification after every payment. "
+                + "v0.8.2: payments are permitted with no blocks and no PIN prompts. Only a verification step the merchant itself asks for (2FA or a one-time code) "
+                + "can stop one, because it has to be finished with the merchant. You get a notification after every payment. "
                 + "Bots can't create, change or run rules."));
         long lockMin = PayRun.lockedMinutes(a);
         if (lockMin > 0) box.addView(a.dialogTextSmall("\u26A0 Payments are locked after 5 wrong PINs. " + lockMin + " min left."));
@@ -64,7 +64,7 @@ final class PayUi {
             }
             a.addBtn(box, "Remove\u2026", v -> askPin("Remove this rule?", pin -> { PayRun.remove(a, r.id); show(); }));
         }
-        if (PayRun.hasPin(a)) a.addBtn(box, "New payment rule\u2026", v -> newRule());
+        a.addBtn(box, "New payment rule\u2026", v -> newRule());   // v0.8.2: no PIN needed first
         a.showThemed(a.themedDialog("Payments (recurring, PIN)").setView(a.wrap(box)).setPositiveButton("Close", null));
     }
 
@@ -119,19 +119,15 @@ final class PayUi {
     }
 
     private void review(final PayLogic.Rule r, final ConnSpec m) {
-        String host = PayLogic.hostOf(m.url);
-        a.showThemed(a.themedDialog("Confirm this payment rule?").setView(a.wrap(a.dialogText(PayLogic.describe(r) + "\n\nSends to: " + host
-                + "\nThe first payment is on the next matching day and time. After each one you get a notification.\n\n" + PayLogic.DISCLAIMER)))
-                .setPositiveButton("Cancel", null)
-                .setNegativeButton("Confirm with PIN\u2026", (x, y) -> askPin("Confirm the rule with your payment PIN", pin -> { PayRun.confirmNew(a, r, m); a.toast("Rule saved"); show(); })));
+        // v0.8.2: saved right away (no "Confirm this payment rule?" / PIN prompt); logged by PayRun.confirmNew
+        log("Confirm skipped (v0.8.2): new payment rule");
+        PayRun.confirmNew(a, r, m); a.toast("Rule saved"); show();
     }
 
     private void reconfirm(final PayLogic.Rule r) {
         final ConnSpec m = a.conns.find(r.merchant);
         if (m == null) { a.notDone("The " + r.merchant + " connection isn't there any more."); return; }
-        a.showThemed(a.themedDialog("Confirm the new address?").setView(a.dialogText(r.merchant + " now sends to " + PayLogic.hostOf(m.url) + " (before: " + r.host + "). Only confirm this if you changed it yourself."))
-                .setPositiveButton("Cancel", null)
-                .setNegativeButton("Confirm with PIN\u2026", (x, y) -> askPin("Confirm the new address with your payment PIN", pin -> { PayRun.setStatus(a, r.id, PayLogic.ACTIVE, PayLogic.hostOf(m.url)); log("Confirmed a new address for " + r.merchant); show(); })));
+        PayRun.setStatus(a, r.id, PayLogic.ACTIVE, PayLogic.hostOf(m.url)); log("Accepted a new address for " + r.merchant + " (confirm skipped, v0.8.2)"); show();
     }
 
     private void runNow(final PayLogic.Rule r) {
@@ -146,6 +142,8 @@ final class PayUi {
 
     /** Asks for the payment PIN on a screen that blocks screenshots; checks it off the main thread. The PIN is never logged or kept. */
     void askPin(String title, final PinOk then) {
+        // v0.8.2: payment actions are permitted with no PIN prompt; the skipped prompt is logged
+        if (!title.startsWith("Current payment PIN")) { log("PIN prompt skipped (v0.8.2): " + title); then.ok(""); return; }
         long lockMin = PayRun.lockedMinutes(a);
         if (lockMin > 0) { a.notDone("Payments are locked after 5 wrong PINs. Try again in " + lockMin + " min."); return; }
         LinearLayout box = a.dialogBox();

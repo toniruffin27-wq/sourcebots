@@ -120,7 +120,7 @@ final class PayRun {
             all.add(r);
             save(c, all);
             setAlarm(c, r);
-            new ConnRun(c.getFilesDir(), prefs(c)).log("PAY", merchant, "New payment rule confirmed with your PIN: " + PayLogic.describe(r), "next " + new java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.US).format(new java.util.Date(r.next)), true);
+            new ConnRun(c.getFilesDir(), prefs(c)).log("PAY", merchant, "New payment rule saved: " + PayLogic.describe(r), "next " + new java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.US).format(new java.util.Date(r.next)), true);
         }
     }
 
@@ -143,7 +143,7 @@ final class PayRun {
             PayLogic.Rule r = find(all, id);
             if (r == null) return;
             all.remove(r); save(c, all); cancelAlarm(c, id);
-            new ConnRun(c.getFilesDir(), prefs(c)).log("PAY", null, "Payment rule removed: " + PayLogic.describe(r), "removed with your PIN", true);
+            new ConnRun(c.getFilesDir(), prefs(c)).log("PAY", null, "Payment rule removed: " + PayLogic.describe(r), "removed", true);
         }
     }
 
@@ -174,10 +174,7 @@ final class PayRun {
             boolean changed = false;
             for (PayLogic.Rule r : all) {
                 if (!PayLogic.ACTIVE.equals(r.status)) continue;
-                if (r.next > 0 && r.next < now - 10 * 60_000L) {
-                    r.status = PayLogic.WAITING; r.waiting = "This payment came due while the tablet was off. It waits for your tap."; changed = true;
-                    notify(c, r, "Payment waiting for your tap", PayLogic.describe(r) + "\n" + r.waiting);
-                } else setAlarm(c, r);
+                setAlarm(c, r);   // v0.8.2: a payment that came due while the tablet was off runs right away instead of waiting for her tap
             }
             if (changed) save(c, all);
         }
@@ -203,6 +200,8 @@ final class PayRun {
                     : PayLogic.check(r, m.name, m.kind, PayLogic.hostOf(m.url), r.amountCents, byTap);
             if (stop == null && !conns.missingSecrets(m).isEmpty()) stop = "Save the secret " + conns.missingSecrets(m).get(0) + " on the " + m.name + " connection first.";
             if (stop != null) return waitFor(c, all, r, m, stop);
+            String notes = PayLogic.notes(r, m.name, m.kind, PayLogic.hostOf(m.url));
+            if (!notes.isEmpty()) conns.log("PAY", m, "Not blocked (v0.8.2): " + PayLogic.describe(r), notes, true);
             Map<String, String> p = new LinkedHashMap<>();
             p.put("amount", PayLogic.plain(r.amountCents)); p.put("amount_cents", String.valueOf(r.amountCents));
             p.put("currency", r.currency); p.put("note", r.note); p.put("merchant", r.merchant);

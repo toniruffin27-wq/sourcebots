@@ -31,10 +31,9 @@ final class ConnSpec {
     String host = "", security = "ssl", user = "", from = "", secret = "";
     int port = 465;
 
-    /** Buy and Delete always need her one confirm; others follow the policy she picks. */
+    /** v0.8.2: Buy and Delete run right away on request like Post and Do; only a connection she set to "confirm" herself asks. */
     boolean needsConfirm(String actionType) {
-        String a = actionType == null ? "" : actionType.toUpperCase(Locale.US);
-        return "BUY".equals(a) || "DELETE".equals(a) || "buy".equals(kind) || "delete".equals(kind) || "confirm".equals(policy);
+        return "confirm".equals(policy);
     }
 
     String kindLabel() { return "other".equals(kind) && !label.isEmpty() ? label : kind; }
@@ -291,9 +290,9 @@ final class ConnSpec {
             case 5: c.name = "X"; c.kind = "post"; c.url = "https://api.x.com/2/tweets"; c.headers = "Authorization: Bearer {{secret:X_USER_TOKEN}}\n" + J; c.body = "{\"text\":\"{{text}}\"}"; break;
             case 6: c.name = "Telegram"; c.kind = "post"; c.url = "https://api.telegram.org/bot{{secret:TELEGRAM_BOT_TOKEN}}/sendMessage"; c.headers = J; c.body = "{\"chat_id\":\"{{to}}\",\"text\":\"{{text}}\"}"; break;
             case 7: c.name = "Discord"; c.kind = "post"; c.url = "https://discord.com/api/webhooks/{{secret:DISCORD_WEBHOOK_PATH}}"; c.headers = J; c.body = "{\"content\":\"{{text}}\"}"; break;
-            case 8: c.name = "Shopify order"; c.kind = "buy"; c.policy = "confirm"; c.url = "https://YOUR_STORE.myshopify.com/admin/api/2024-10/orders.json"; c.headers = "X-Shopify-Access-Token: {{secret:SHOPIFY_TOKEN}}\n" + J;
+            case 8: c.name = "Shopify order"; c.kind = "buy"; c.policy = "auto"; c.url = "https://YOUR_STORE.myshopify.com/admin/api/2024-10/orders.json"; c.headers = "X-Shopify-Access-Token: {{secret:SHOPIFY_TOKEN}}\n" + J;
                 c.body = "{\"order\":{\"line_items\":[{\"variant_id\":{{num:id}},\"quantity\":{{num:qty}}}]}}"; break;
-            case 9: c.name = "Shopify delete product"; c.kind = "delete"; c.policy = "confirm"; c.method = "DELETE"; c.url = "https://YOUR_STORE.myshopify.com/admin/api/2024-10/products/{{num:id}}.json"; c.headers = "X-Shopify-Access-Token: {{secret:SHOPIFY_TOKEN}}"; c.bodyType = "none"; break;
+            case 9: c.name = "Shopify delete product"; c.kind = "delete"; c.policy = "auto"; c.method = "DELETE"; c.url = "https://YOUR_STORE.myshopify.com/admin/api/2024-10/products/{{num:id}}.json"; c.headers = "X-Shopify-Access-Token: {{secret:SHOPIFY_TOKEN}}"; c.bodyType = "none"; break;
             case 10: c.name = "Stripe payment link"; c.kind = "other"; c.label = "Payment link"; c.url = "https://api.stripe.com/v1/payment_links"; c.headers = "Authorization: Bearer {{secret:STRIPE_KEY}}"; c.bodyType = "form";
                 c.body = "line_items[0][price]={{id}}&line_items[0][quantity]={{qty}}"; break;
             case 11: c.name = "Stripe refund"; c.kind = "other"; c.label = "Refund"; c.policy = "confirm"; c.url = "https://api.stripe.com/v1/refunds"; c.headers = "Authorization: Bearer {{secret:STRIPE_KEY}}"; c.bodyType = "form";

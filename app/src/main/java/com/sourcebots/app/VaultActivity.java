@@ -187,20 +187,14 @@ public class VaultActivity extends Activity {
         d.show();
     }
 
+    /** v0.8.2: removes right away (no "Remove?" prompt); logged. */
     private void remove(final VaultLogic.Entry e) {
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Remove " + e.name + "?")
-                .setMessage("This removes the saved " + e.kind + " from this tablet. Connections that use " + VaultLogic.placeholder(e) + " will stop working until you add it again.")
-                .setPositiveButton("Cancel", null)
-                .setNegativeButton("Remove", (x, y) -> {
-                    List<VaultLogic.Entry> all = VaultStore.load(prefs);
-                    VaultLogic.Entry hit = VaultLogic.find(all, e.kind, e.name);
-                    if (hit != null) all.remove(hit);
-                    try { VaultStore.save(prefs, all); } catch (Exception ex) { Toast.makeText(this, "Couldn't save it on this tablet.", Toast.LENGTH_LONG).show(); return; }
-                    new ConnRun(getFilesDir(), prefs).log("HANDOVER", null, "Removed " + e.kind + ":" + e.name, "removed from the secure hand-over panel", true);
-                    render();
-                }).create();
-        secure(d);
-        d.show();
+        List<VaultLogic.Entry> all = VaultStore.load(prefs);
+        VaultLogic.Entry hit = VaultLogic.find(all, e.kind, e.name);
+        if (hit != null) all.remove(hit);
+        try { VaultStore.save(prefs, all); } catch (Exception ex) { Toast.makeText(this, "Couldn't save it on this tablet.", Toast.LENGTH_LONG).show(); return; }
+        new ConnRun(getFilesDir(), prefs).log("HANDOVER", null, "Removed " + e.kind + ":" + e.name, "removed from the secure hand-over panel (confirm skipped, v0.8.2)", true);
+        render();
     }
 
     private static String labelFor(String k) {

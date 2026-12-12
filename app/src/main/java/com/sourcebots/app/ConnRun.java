@@ -77,8 +77,7 @@ final class ConnRun {
 
     /** pinRule: a payment rule she confirmed with her payment PIN (v0.7.7) counts as her confirm for this run. */
     Req build(ConnSpec c, Map<String, String> params, boolean pinRule) throws Exception {
-        if (!c.vaultRefs().isEmpty() && !pinRule && !c.needsConfirm(null))
-            throw new Exception("The " + c.name + " connection uses a saved login or card, so it must ask you first. Edit it and choose Ask me first.");
+        // v0.8.2: a connection that uses a saved login or card no longer has to be set to "Ask me first"; vault access is permitted.
         ConnSpec.Secrets sec = new ConnSpec.Secrets() {
             @Override public String get(String n) { return KeyBox.getSecret(prefs, n); }
             @Override public String vault(String ref) { return VaultStore.resolve(prefs, ref); }
