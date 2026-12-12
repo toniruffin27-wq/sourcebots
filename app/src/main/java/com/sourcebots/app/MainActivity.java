@@ -537,7 +537,7 @@ public class MainActivity extends Activity {
         bar.addView(logo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         sidebarToggle = pill("\u276E\u276E", false);
         sidebarToggle.setOnClickListener(v -> setSidebar(sidebar.getVisibility() != View.VISIBLE));
-        bar.addView(sidebarToggle, pillParams());
+        // v0.8.4: the past-messages toggle lives in the bottom bar (SourceSuiteUi.historyBar), not the header
         bar.addView(barButton(R.drawable.ic_bots, "Your bots", v -> show("bots")));
         bar.addView(barButton(R.drawable.ic_store, "Business: customers, stock, orders, invoices, reminders, money", v -> show("business")));
         bar.addView(barButton(R.drawable.ic_tasks, "Tasks", v -> { taskBot = null; show("tasks"); }));
@@ -599,7 +599,14 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams sbFullLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sbFullLp.setMargins(dp(8), dp(8), dp(8), 0);
-        sidebar.addView(sbFullBtn, sbFullLp);
+        LinearLayout sbTop = new LinearLayout(this);
+        sbTop.setGravity(Gravity.CENTER_VERTICAL);
+        sbTop.addView(sbFullBtn, sbFullLp);
+        sbTop.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        LinearLayout.LayoutParams sbXLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sbXLp.setMargins(dp(8), dp(8), dp(8), 0);
+        sbTop.addView(SourceSuiteUi.closeButton(this, dens, th.dialogAccent, this::closeHistory), sbXLp);   // v0.8.4: ✕ closes past messages
+        sidebar.addView(sbTop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sidebar.addView(sbScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         body.addView(sidebar, new LinearLayout.LayoutParams(dp(250), ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout rightCol = new LinearLayout(this);
@@ -607,6 +614,10 @@ public class MainActivity extends Activity {
         body.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         rightColRef = rightCol;
         root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        // v0.8.4: bottom past-messages / history bar; opens the bot history full screen, ✕ closes it back to the full-screen chat
+        LinearLayout historyBar = SourceSuiteUi.historyBar(this, dens, "\uD83D\uDCDC Past messages", th.dialogAccent, v -> { haptic(v); openHistory(); });
+        historyBar.addView(sidebarToggle, pillParams());
+        root.addView(historyBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout contentWrap = new FrameLayout(this);
         content = new FrameLayout(this);
@@ -670,7 +681,24 @@ public class MainActivity extends Activity {
         frame.addView(floats.layer(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         lock = new AppLock(this, prefs, dens, serifSC, script, this::unlocked);
         frame.addView(lock, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        SourceSuiteUi.frame(frame, dens);   // v0.8.4: detailed luminous border around the main screen
         setContentView(frame);
+    }
+
+    /** v0.8.4: past messages (bot history) open full screen from the bottom bar. */
+    private void openHistory() {
+        setSidebar(true);
+        sbFull = true;
+        sidebar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (rightColRef != null) rightColRef.setVisibility(View.GONE);
+    }
+
+    /** v0.8.4: ✕ closes past messages and returns to the full-screen chat. */
+    private void closeHistory() {
+        sbFull = false;
+        sidebar.setLayoutParams(new LinearLayout.LayoutParams(dp(250), ViewGroup.LayoutParams.MATCH_PARENT));
+        if (rightColRef != null) rightColRef.setVisibility(View.VISIBLE);
+        setSidebar(false);
     }
 
     void show(String s) {
@@ -2448,7 +2476,10 @@ public class MainActivity extends Activity {
     private void startConnAction(final String[] f, final String key, final Button btn) {
         try {
             if ("BUY".equals(f[0]) || "DELETE".equals(f[0]))   // v0.8.2: the request is the confirm; logged
+            {
                 conns.log(f[0], null, "Confirm skipped: " + f[0] + " " + (f.length > 1 ? f[1] : ""), "v0.8.2: Buy and Delete run right away on request", true);
+                SourceSuiteUi.actionPopup(this, dens, ("BUY".equals(f[0]) ? "\uD83D\uDED2 Buying: " : "\uD83D\uDDD1 Deleting: ") + (f.length > 1 ? f[1] : ""), null, null);   // v0.8.4: instant, non-blocking
+            }
             if ("SEV".equals(f[0]) || "GSAI".equals(f[0])) {
                 String r = sendToApp(f[0], f[1]);
                 boolean ok = r.startsWith("Sent to");
@@ -2909,6 +2940,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         LinearLayout box = dialogBox();
+        box.addView(SourceSuiteUi.searchHeader(this, dens, th.dialogAccent));   // v0.8.4: Search section above Settings
         final LinearLayout searchRow = settingsSearchRow(box);   // v0.8.3: live Search settings at the top
         section(box, "Brain");
         box.addView(dialogTextSmall("For all bots unless a bot has its own setting (Edit bot \u2192 Brain). Paid is off unless you switch it on."));
@@ -3404,7 +3436,7 @@ public class MainActivity extends Activity {
                                         String name = f.mime.startsWith("application/vnd.google-apps.") ? f.name + ".pdf" : f.name;
                                         saveToDownloads(tmp, name);
                                         conns.log("DRIVE", null, "download " + f.name, "saved to Download/SourceBots", true);
-                                        ui.post(() -> toast("Saved to Download/SourceBots"));
+                                        ui.post(() -> SourceSuiteUi.actionPopup(MainActivity.this, dens, "\u2B07 Downloaded to Download/SourceBots", null, null));   // v0.8.4 action pop-up
                                     } catch (Exception e) { ui.post(() -> notDone(errText(e))); }
                                 })).setNegativeButton("Cancel", null));
                     });
@@ -3734,7 +3766,7 @@ public class MainActivity extends Activity {
 
     void copy(String s) {
         ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("SourceBots", s));
-        toast("Copied");
+        SourceSuiteUi.actionPopup(this, dens, "\u2713 Copied", new String[]{"Share"}, new Runnable[]{() -> share(s)});   // v0.8.4 action pop-up
     }
 
     private void share(String s) {
@@ -3914,7 +3946,8 @@ public class MainActivity extends Activity {
         dialogs.add(d);
         d.setOnDismissListener(x -> dialogs.remove(d));
         d.setOnShowListener(x -> {
-            if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(dialogBackground());
+            if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{dialogBackground(), SourceSuiteUi.border(dens, 18)}));   // v0.8.4: detailed border
+            SourceSuiteUi.fullScreen(d);   // v0.8.4: every window opens full screen
             for (int w : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
                 Button btn = d.getButton(w);
                 if (btn != null) btn.setTextColor(th.dialogAccent);

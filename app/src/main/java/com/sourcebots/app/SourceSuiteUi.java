@@ -1,0 +1,159 @@
+package com.sourcebots.app;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.PopupWindow;
+import android.widget.TextView;
+
+/**
+ * v0.8.4: SourceSuiteUi, one self-contained layout module shared by SourceBots, Great Source AI and Sevz.
+ * Only plain Android framework calls, no app classes, so the same file drops into any of the three apps.
+ * It drives: the undarkened shared wallpaper wash, the detailed luminous border, the full-screen window helper,
+ * the bottom past-messages bar plus an overlay with a close (✕) button, the Search header above Settings,
+ * and non-blocking action pop-ups (Save, Delete, Download, Copy, Open...).
+ */
+public final class SourceSuiteUi {
+    private SourceSuiteUi() {}
+
+    /** 4K: pictures decode up to 3840 px on the long side. */
+    public static final int MAX_IMAGE_PX = 3840;
+    public static final int GOLD = Color.argb(235, 212, 175, 55);
+    public static final int GOLD_SOFT = Color.argb(150, 255, 223, 150);
+    public static final int PEACH = Color.argb(200, 255, 205, 178);
+
+    static int dp(float dens, float v) { return Math.round(v * dens); }
+
+    /** Never darken the shared wallpaper: overlays are fully transparent (alpha 0). */
+    public static int wallpaperWash() { return Color.TRANSPARENT; }
+
+    /** Detailed luminous border: outer gold rim, soft glow band, inner peach hairline. Stroke-only, anti-aliased by GradientDrawable. */
+    public static Drawable border(float dens, float radiusDp) {
+        GradientDrawable outer = new GradientDrawable();
+        outer.setColor(Color.TRANSPARENT); outer.setCornerRadius(dp(dens, radiusDp)); outer.setStroke(Math.max(2, dp(dens, 1.6f)), GOLD);
+        GradientDrawable glow = new GradientDrawable();
+        glow.setColor(Color.TRANSPARENT); glow.setCornerRadius(dp(dens, Math.max(0, radiusDp - 2))); glow.setStroke(Math.max(2, dp(dens, 2.5f)), Color.argb(70, 255, 236, 190));
+        GradientDrawable inner = new GradientDrawable();
+        inner.setColor(Color.TRANSPARENT); inner.setCornerRadius(dp(dens, Math.max(0, radiusDp - 4))); inner.setStroke(Math.max(1, dp(dens, 0.8f)), PEACH);
+        LayerDrawable ld = new LayerDrawable(new Drawable[]{glow, outer, inner});
+        ld.setLayerInset(0, dp(dens, 2), dp(dens, 2), dp(dens, 2), dp(dens, 2));
+        ld.setLayerInset(1, dp(dens, 1), dp(dens, 1), dp(dens, 1), dp(dens, 1));
+        ld.setLayerInset(2, dp(dens, 5), dp(dens, 5), dp(dens, 5), dp(dens, 5));
+        return ld;
+    }
+
+    /** Frame a view with the detailed border drawn on top (FrameLayout foreground). */
+    public static void frame(FrameLayout f, float dens) { if (f != null) f.setForeground(border(dens, 14)); }
+
+    /** Every window opens full screen (MATCH_PARENT x MATCH_PARENT). Call after show(). */
+    public static void fullScreen(Dialog d) {
+        if (d == null) return;
+        Window w = d.getWindow();
+        if (w != null) w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
+    static TextView pill(Context c, float dens, String text, int color) {
+        TextView t = new TextView(c);
+        t.setText(text);
+        t.setTextSize(15);
+        t.setTextColor(color);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(dens, 16), dp(dens, 8), dp(dens, 16), dp(dens, 8));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.argb(150, 255, 255, 255)); g.setCornerRadius(dp(dens, 20)); g.setStroke(Math.max(1, dp(dens, 1)), GOLD);
+        t.setBackground(g);
+        t.setClickable(true); t.setFocusable(true);
+        return t;
+    }
+
+    /** The bottom bar with the past-messages / history button. */
+    public static LinearLayout historyBar(Context c, float dens, String label, int textColor, View.OnClickListener open) {
+        LinearLayout bar = new LinearLayout(c);
+        bar.setGravity(Gravity.CENTER);
+        bar.setPadding(dp(dens, 8), dp(dens, 4), dp(dens, 8), dp(dens, 6));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.TRANSPARENT, Color.argb(60, 255, 223, 150)});
+        bar.setBackground(g);
+        TextView b = pill(c, dens, label, textColor);
+        b.setContentDescription(label);
+        b.setOnClickListener(open);
+        bar.addView(b, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return bar;
+    }
+
+    /** A close (✕) button for the past-messages overlay; tapping it returns to the full-screen chat. */
+    public static TextView closeButton(Context c, float dens, int color, Runnable onClose) {
+        TextView x = pill(c, dens, "\u2715", color);
+        x.setContentDescription("Close past messages and return to full screen");
+        x.setOnClickListener(v -> { if (onClose != null) onClose.run(); });
+        return x;
+    }
+
+    /** "Search" section header placed above the Settings content. */
+    public static TextView searchHeader(Context c, float dens, int color) {
+        TextView t = new TextView(c);
+        t.setText("\uD83D\uDD0E  Search");
+        t.setTextSize(17);
+        t.setTextColor(color);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        t.setPadding(0, dp(dens, 10), 0, dp(dens, 2));
+        t.setAccessibilityHeading(true);
+        return t;
+    }
+
+    /**
+     * Action pop-up: a small card near the bottom with the action's result and quick buttons. It never blocks:
+     * the action already ran (Buy and Delete still run right away); it dismisses itself after 5 seconds.
+     */
+    public static void actionPopup(Activity a, float dens, String message, String[] labels, Runnable[] actions) {
+        if (a == null || a.isFinishing()) return;
+        View anchor = a.getWindow() == null ? null : a.getWindow().getDecorView();
+        if (anchor == null || anchor.getWindowToken() == null) return;
+        LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(dens, 16), dp(dens, 10), dp(dens, 10), dp(dens, 10));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{Color.argb(245, 255, 250, 240), Color.argb(245, 255, 226, 206)});
+        bg.setCornerRadius(dp(dens, 18)); bg.setStroke(Math.max(2, dp(dens, 1.5f)), GOLD);
+        card.setBackground(bg);
+        card.setElevation(dp(dens, 8));
+        TextView m = new TextView(a);
+        m.setText(message);
+        m.setTextSize(15);
+        m.setTextColor(Color.rgb(60, 40, 30));
+        card.addView(m, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final PopupWindow pw = new PopupWindow(card, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false);
+        pw.setOutsideTouchable(true);
+        if (labels != null) for (int i = 0; i < labels.length; i++) {
+            final Runnable r = actions != null && i < actions.length ? actions[i] : null;
+            TextView b = pill(a, dens, labels[i], Color.rgb(140, 95, 20));
+            b.setTextSize(14);
+            b.setOnClickListener(v -> { pw.dismiss(); if (r != null) r.run(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = dp(dens, 8);
+            card.addView(b, lp);
+        }
+        TextView x = pill(a, dens, "\u2715", Color.rgb(140, 95, 20));
+        x.setTextSize(13);
+        x.setContentDescription("Dismiss");
+        x.setOnClickListener(v -> pw.dismiss());
+        LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        xl.leftMargin = dp(dens, 8);
+        card.addView(x, xl);
+        try { pw.showAtLocation(anchor, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, dp(dens, 96)); } catch (RuntimeException e) { return; }
+        new Handler(Looper.getMainLooper()).postDelayed(() -> { try { if (pw.isShowing()) pw.dismiss(); } catch (RuntimeException ignored) {} }, 5000);
+    }
+}
