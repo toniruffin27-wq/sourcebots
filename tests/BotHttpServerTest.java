@@ -8,7 +8,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
 
-/** v0.8.9: all six runtime endpoints over real 127.0.0.1 sockets, plus token, no-delete and turn polling. */
+/** v0.8.9: all six runtime endpoints over real 127.0.0.1 sockets, plus token, confirmed-only delete and turn polling. */
 public class BotHttpServerTest {
     static int n = 0; static int port; static final String TOKEN = "t0ken";
     static void eq(Object a, Object b, String m) { n++; if (!String.valueOf(a).equals(String.valueOf(b))) throw new AssertionError(m + ": got " + a + " want " + b); }
@@ -33,7 +33,11 @@ public class BotHttpServerTest {
         eq(call("POST", "/bots", "{\"name\":\"\"}", TOKEN)[0], 400, "create needs name");
         Object[] ls = call("GET", "/bots", null, TOKEN); eq(ls[0], 200, "2 list bots"); JSONObject b0 = j(ls).getJSONArray("bots").getJSONObject(0);
         eq(b0.getString("name"), "Max (Manager)", "list name"); eq(b0.has("lastActive") && b0.has("status") && b0.has("description"), true, "list fields");
-        eq(call("DELETE", "/bots/" + id, null, TOKEN)[0], 405, "no delete");
+        eq(call("DELETE", "/bots/" + id, null, TOKEN)[0], 409, "unconfirmed delete refused");
+        eq(call("DELETE", "/bots/" + id + "?confirmed=false", null, TOKEN)[0], 409, "confirmed=false refused");
+        Object[] tmp = call("POST", "/bots", "{\"name\":\"Temp\"}", TOKEN); String tid = j(tmp).getString("id");
+        eq(call("DELETE", "/bots/" + tid + "?confirmed=true", null, TOKEN)[0], 200, "confirmed delete");
+        eq(j(call("GET", "/bots", null, TOKEN)).getJSONArray("bots").length(), 1, "deleted bot gone");
         Object[] sp = call("POST", "/bots/" + id + "/prompts", "{\"text\":\"there\"}", TOKEN); eq(sp[0], 202, "3 send prompt async");
         String turn = j(sp).getString("turnId");
         Object[] tp = call("GET", "/turns/" + turn + "?waitMs=5000", null, TOKEN); eq(j(tp).getString("status"), "completed", "poll turn"); eq(j(tp).getString("reply"), "hi there", "turn reply");

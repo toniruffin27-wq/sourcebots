@@ -19,7 +19,7 @@ import java.util.concurrent.Executors;
  * v0.8.9 local HTTP API for BotRuntime, bound to 127.0.0.1 only (never 0.0.0.0). Every request except GET /health needs
  * "Authorization: Bearer <token>" because other apps on the tablet can reach loopback too. The six endpoints:
  * POST /bots, GET /bots, POST /bots/{id}/prompts, GET /bots/{id}/transcript, GET /bots/{id}/status (+ GET /turns/{turnId}),
- * POST /bots/{id}/schedule. Extras: GET /bots/{id}/memory?q=, GET /reports. DELETE /bots/{id} answers 405: bots are permanent.
+ * POST /bots/{id}/schedule. Extras: GET /bots/{id}/memory?q=, GET /reports. DELETE /bots/{id}?confirmed=true deletes cleanly; without confirmation it answers 409.
  */
 final class BotHttpServer {
     static final int DEFAULT_PORT = 8097;
@@ -67,7 +67,11 @@ final class BotHttpServer {
                 if ("POST".equals(method)) return ok(201, rt.create(in.optString("name"), in.optString("description")).json());
                 if ("GET".equals(method)) { JSONArray a = new JSONArray(); for (BotRuntime.Bot b : rt.list()) a.put(pub(b)); return ok(200, new JSONObject().put("bots", a)); }
             }
-            if (p.length == 3 && "bots".equals(p[1]) && "DELETE".equals(method)) { rt.delete(p[2]); }
+            if (p.length == 3 && "bots".equals(p[1]) && "DELETE".equals(method)) {   // v0.8.10: confirmed delete only
+                boolean conf = "true".equals(qp.get("confirmed")) || in.optBoolean("confirmed", false);
+                if (!conf) return ok(409, err("Delete refused: add confirmed=true to delete this bot."));
+                return ok(200, rt.deleteBot(p[2], true));
+            }
             if (p.length == 4 && "bots".equals(p[1])) {
                 String id = p[2], what = p[3];
                 if ("POST".equals(method) && "prompts".equals(what)) {

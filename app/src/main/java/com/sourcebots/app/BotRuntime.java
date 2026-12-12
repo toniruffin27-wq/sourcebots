@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 /**
  * v0.8.9 bot runtime (pure Java + org.json, unit tested off-device). Kate's 10 sections:
  * 1 registry of persistent bots (id, name, description, idle/busy, lastActive); the brain is whatever Llm is plugged in.
- * 2 create and list only: there is no delete, bots are permanent. 3 append-only transcripts (seq, role, text, timestamp).
+ * 2 create, list, and confirmed-only delete (v0.8.10). 3 append-only transcripts (seq, role, text, timestamp).
  * 4 async turns with a turnId handle run on a worker pool of workerPoolSize. 5 busy policies SUPERSEDE (default), REJECT, QUEUE.
  * 6 short-term transcript capped at tokenBudget, older turns summarized into a keyword-indexed long-term store.
  * 7 file attachments read from the workspace, size capped and injected. 8 bots ask other bots by name, nested, depth limited.
@@ -130,8 +130,27 @@ final class BotRuntime {
     Bot byName(String name) { synchronized (lock) { Bot b = byNameLocked(name); return b == null ? null : b.copy(); } }
     private Bot byNameLocked(String name) { for (Bot b : bots.values()) if (b.name.equalsIgnoreCase(name.trim())) return b; return null; }
     private Bot need(String id) { Bot b = bots.get(id); if (b == null) throw new RuntimeError(404, "No bot with id " + id + "."); return b; }
-    /** Section 2: bots are permanent. There is no delete in the runtime or the API. */
-    void delete(String id) { throw new RuntimeError(405, "Bots are permanent once created and cannot be deleted."); }
+    /** v0.8.10 Kate's override: a bot can be deleted, but only with explicit confirmation, so nothing ever auto-deletes. */
+    void delete(String id) { deleteBot(id, false); }
+    /** Confirmed delete removes registry entry, transcript file, long-term memory, workspace/{id} files, scheduled wakes and turn handles, then appends to deletions.log. */
+    JSONObject deleteBot(String id, boolean confirmed) {
+        if (!confirmed) throw new RuntimeError(409, "Delete refused: confirmation required (confirmed=true).");
+        synchronized (lock) {
+            Bot b = need(id); String name = b.name;
+            bots.remove(id); transcripts.remove(id); lanes.remove(id);
+            for (Iterator<TurnHandle> it = handles.values().iterator(); it.hasNext(); ) { TurnHandle h = it.next(); if (id.equals(h.botId)) { if (PENDING.equals(h.status) || RUNNING.equals(h.status)) { h.status = FAILED; h.error = "Bot deleted."; } it.remove(); } }
+            wakes.removeIf(w -> id.equals(w.botId));
+            memory.remove(id);
+            new File(dir, "transcripts/" + id + ".jsonl").delete();
+            deleteTree(new File(workspace, id));
+            saveRegistry(); saveWakes();
+            JSONObject rec = new JSONObject();
+            try { rec.put("botId", id).put("name", name).put("timestamp", now()).put("confirmed", true); } catch (Exception ignored) {}
+            try (FileOutputStream o = new FileOutputStream(new File(dir, "deletions.log"), true)) { o.write((rec.toString() + "\n").getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) {}
+            return rec;
+        }
+    }
+    static void deleteTree(File f) { File[] k = f.listFiles(); if (k != null) for (File c : k) deleteTree(c); f.delete(); }
     void setTasks(String id, List<String> tasks) { synchronized (lock) { Bot b = need(id); b.tasks.clear(); for (String t : tasks) if (t != null && !t.trim().isEmpty()) b.tasks.add(t.trim()); saveRegistry(); } }
 
     // ---------- 3: transcripts
@@ -271,6 +290,7 @@ final class BotRuntime {
                 e.fromSeq = o.optLong("fromSeq"); e.toSeq = o.optLong("toSeq"); e.time = o.optLong("time"); e.summary = o.optString("summary"); e.text = o.optString("text"); l.add(e); indexEntry(botId, i, e); } } catch (Exception ignored) {}
             return l;
         }
+        synchronized void remove(String botId) { entries.remove(botId); index.remove(botId); new File(dir, botId + ".json").delete(); }
         synchronized List<Entry> all(String botId) { return new ArrayList<>(load(botId)); }
         synchronized List<Entry> search(String botId, String query, int k) {
             final List<Entry> l = load(botId); Map<String, Set<Integer>> ix = index.get(botId); final Map<Integer, Integer> score = new HashMap<>();

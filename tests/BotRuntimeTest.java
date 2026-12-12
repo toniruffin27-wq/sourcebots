@@ -26,7 +26,27 @@ public class BotRuntimeTest {
         eq(rt.list().size(), 2, "list has both"); eq(rt.list().get(0).name, "Max (Manager)", "list keeps order");
         eq(expectErr(() -> rt.create("  ", "x"), "needs a name"), 400, "empty name 400");
         eq(expectErr(() -> rt.create("avil", "x"), "already exists"), 409, "duplicate name 409");
-        eq(expectErr(() -> rt.delete(max.id), "permanent"), 405, "no delete");
+        eq(expectErr(() -> rt.delete(max.id), "confirmation required"), 409, "unconfirmed delete refused");
+        eq(expectErr(() -> rt.deleteBot(max.id, false), "confirmation required"), 409, "deleteBot unconfirmed refused");
+        eq(rt.list().size(), 2, "refused delete keeps bot");
+        {   // v0.8.10 confirmed delete removes everything for that bot
+            File dd = Files.createTempDirectory("del").toFile();
+            BotRuntime dr = new BotRuntime(dd, echo, null);
+            BotRuntime.Bot gone = dr.create("Temp", "t"); BotRuntime.Bot keep = dr.create("Keep", "k");
+            dr.prompt(gone.id, "remember apples"); dr.memory.add(gone.id, dr.transcript(gone.id, 0, 0), System.currentTimeMillis());
+            File ws = new File(dd, "workspace/" + gone.id); ws.mkdirs(); Files.write(new File(ws, "f.txt").toPath(), "x".getBytes("UTF-8"));
+            dr.schedule(gone.id, "interval", System.currentTimeMillis() + 3_600_000L, 3_600_000L, Arrays.asList("check"));
+            ok(new File(dd, "transcripts/" + gone.id + ".jsonl").exists() && new File(dd, "memory/" + gone.id + ".json").exists() && dr.wakes().size() == 1, "delete setup");
+            dr.deleteBot(gone.id, true);
+            ok(dr.bot(gone.id) == null && dr.list().size() == 1 && dr.bot(keep.id) != null, "registry removed, other bot kept");
+            ok(!new File(dd, "transcripts/" + gone.id + ".jsonl").exists(), "transcript removed");
+            ok(!new File(dd, "memory/" + gone.id + ".json").exists() && dr.memory.all(gone.id).isEmpty(), "memory removed");
+            ok(!ws.exists(), "workspace files removed"); eq(dr.wakes().size(), 0, "schedules removed");
+            String log = new String(Files.readAllBytes(new File(dd, "deletions.log").toPath()), "UTF-8");
+            ok(log.contains(gone.id) && log.contains("\"confirmed\":true") && log.contains("Temp"), "audit log written");
+            dr.shutdown();
+            BotRuntime dr2 = new BotRuntime(dd, echo, null); ok(dr2.bot(gone.id) == null && dr2.wakes().isEmpty(), "delete persists"); dr2.shutdown();
+        }
         rt.shutdown();
         BotRuntime rt2 = new BotRuntime(d, echo, null); eq(rt2.list().size(), 2, "registry persists"); eq(rt2.bot(max.id).description, "You manage the other bots. Be exact.", "description persists");
         rt2.importBot(avil.id, "Avil", "Researcher"); eq(rt2.list().size(), 2, "import keeps id, no duplicate"); eq(rt2.bot(avil.id).description, "Researcher", "import updates description");
