@@ -66,7 +66,7 @@ final class BotRuntime {
 
     static final class TurnHandle {
         final String turnId = "turn-" + UUID.randomUUID(), botId, prompt; final List<Attachment> attachments; final int depth; final String fromBot;
-        volatile String status = PENDING, reply, error; volatile long finishedAt; Future<?> future; final CountDownLatch done = new CountDownLatch(1);
+        volatile String status = PENDING, reply, error; volatile long finishedAt; volatile boolean persisted; Future<?> future; final CountDownLatch done = new CountDownLatch(1);
         TurnHandle(String botId, String prompt, List<Attachment> a, int depth, String fromBot) { this.botId = botId; this.prompt = prompt; attachments = a; this.depth = depth; this.fromBot = fromBot; }
         boolean finished() { return done.getCount() == 0; }
         JSONObject json() { try { JSONObject o = new JSONObject().put("turnId", turnId).put("botId", botId).put("status", status);
@@ -143,6 +143,7 @@ final class BotRuntime {
             memory.remove(id);
             new File(dir, "transcripts/" + id + ".jsonl").delete();
             deleteTree(new File(workspace, id));
+            purgeTurnLog(id);   // v0.8.11: no persisted turn summaries left behind
             saveRegistry(); saveWakes();
             JSONObject rec = new JSONObject();
             try { rec.put("botId", id).put("name", name).put("timestamp", now()).put("confirmed", true); } catch (Exception ignored) {}
@@ -184,7 +185,7 @@ final class BotRuntime {
                 if (policy == BusyPolicy.REJECT) throw new BusyError(b.name + " is busy; the prompt was rejected (REJECT policy).");
                 if (policy == BusyPolicy.QUEUE && (lane.running != null || !lane.queue.isEmpty())) { handles.put(h.turnId, h); lane.queue.add(h); return h; }
                 if (policy == BusyPolicy.SUPERSEDE && lane.running != null) {
-                    TurnHandle old = lane.running; old.status = SUPERSEDED; old.error = "Superseded by " + h.turnId + "."; old.finishedAt = now(); old.done.countDown();
+                    TurnHandle old = lane.running; old.status = SUPERSEDED; old.error = "Superseded by " + h.turnId + "."; old.finishedAt = now(); persistTurn(old); old.done.countDown();
                     if (old.future != null) old.future.cancel(true); lane.running = null;
                 }
             }
@@ -197,6 +198,51 @@ final class BotRuntime {
         if (!COMPLETED.equals(h.status)) throw new Exception(h.error == null ? "Turn " + h.status : h.error); return h.reply;
     }
     TurnHandle turn(String turnId) { return handles.get(turnId); }
+
+    // ---------- v0.8.11: terminal turn summaries persist in turns.jsonl, so recent turn status survives restarts
+    static final int MAX_TURN_LOG = 500;
+    private File turnLog() { return new File(dir, "turns.jsonl"); }
+    private void persistTurn(TurnHandle h) {
+        if (h == null || h.persisted) return; h.persisted = true;
+        try {
+            JSONObject o = h.json(); o.put("finishedAt", h.finishedAt);
+            String pr = h.prompt == null ? "" : h.prompt; o.put("prompt", pr.length() > 300 ? pr.substring(0, 300) : pr);
+            if (h.reply != null && h.reply.length() > 2000) o.put("reply", h.reply.substring(0, 2000));
+            try (FileOutputStream out = new FileOutputStream(turnLog(), true)) { out.write((o.toString() + "\n").getBytes(StandardCharsets.UTF_8)); }
+            String[] lines = read(turnLog(), "").split("\n");
+            if (lines.length > MAX_TURN_LOG * 2) { StringBuilder b = new StringBuilder(); for (int i = lines.length - MAX_TURN_LOG; i < lines.length; i++) if (!lines[i].trim().isEmpty()) b.append(lines[i]).append('\n'); write(turnLog(), b.toString()); }
+        } catch (Exception ignored) {}
+    }
+    private void purgeTurnLog(String botId) {
+        try { StringBuilder b = new StringBuilder(); for (String l : read(turnLog(), "").split("\n")) { if (l.trim().isEmpty()) continue; try { if (botId.equals(new JSONObject(l).optString("botId"))) continue; } catch (Exception e) { continue; } b.append(l).append('\n'); }
+            if (turnLog().exists()) write(turnLog(), b.toString()); } catch (Exception ignored) {}
+    }
+    /** Newest first; botId null = every bot. Live handles first, then summaries saved on disk (they survive restarts). */
+    List<JSONObject> recentTurns(String botId, int limit) {
+        int lim = limit <= 0 ? 20 : limit; List<JSONObject> out = new ArrayList<>(); Set<String> seen = new HashSet<>();
+        synchronized (lock) {
+            String[] lines = read(turnLog(), "").split("\n");
+            for (int i = lines.length - 1; i >= 0 && out.size() < lim; i--) { if (lines[i].trim().isEmpty()) continue;
+                try { JSONObject o = new JSONObject(lines[i]); if (botId != null && !botId.equals(o.optString("botId"))) continue; if (seen.add(o.optString("turnId"))) out.add(o); } catch (Exception ignored) {} }
+            for (TurnHandle h : handles.values()) if (!h.persisted && (botId == null || botId.equals(h.botId)) && seen.add(h.turnId)) out.add(0, h.json());
+        }
+        return out.size() > lim ? new ArrayList<>(out.subList(0, lim)) : out;
+    }
+    /** A live handle, or the saved summary of a finished turn from before a restart; null when unknown. */
+    JSONObject turnSummary(String turnId) {
+        TurnHandle h = handles.get(turnId); if (h != null) return h.json();
+        String[] lines = read(turnLog(), "").split("\n");
+        for (int i = lines.length - 1; i >= 0; i--) { if (lines[i].trim().isEmpty()) continue; try { JSONObject o = new JSONObject(lines[i]); if (turnId.equals(o.optString("turnId"))) return o; } catch (Exception ignored) {} }
+        return null;
+    }
+    /** True when a confirmed delete removed this bot id (deletions.log), so app start-up never re-imports it. */
+    boolean wasDeleted(String id) { return id != null && !id.isEmpty() && read(new File(dir, "deletions.log"), "").contains("\"botId\":\"" + id + "\""); }
+    /** Last deletion audit records, newest first. */
+    List<JSONObject> deletions(int limit) {
+        List<JSONObject> out = new ArrayList<>(); String[] lines = read(new File(dir, "deletions.log"), "").split("\n");
+        for (int i = lines.length - 1; i >= 0 && out.size() < (limit <= 0 ? 20 : limit); i--) { if (lines[i].trim().isEmpty()) continue; try { out.add(new JSONObject(lines[i])); } catch (Exception ignored) {} }
+        return out;
+    }
     TurnHandle await(String turnId, long ms) throws InterruptedException { TurnHandle h = handles.get(turnId); if (h != null) h.done.await(ms, TimeUnit.MILLISECONDS); return h; }
 
     private Lane lane(String id) { Lane l = lanes.get(id); if (l == null) { l = new Lane(); lanes.put(id, l); } return l; }
@@ -214,7 +260,7 @@ final class BotRuntime {
             synchronized (lock) { if (RUNNING.equals(h.status)) { h.status = FAILED; h.error = e.getMessage() == null ? e.toString() : e.getMessage(); } }
         } finally {
             synchronized (lock) {
-                h.finishedAt = now(); h.done.countDown(); Lane lane = lane(h.botId); Bot b = bots.get(h.botId);
+                h.finishedAt = now(); persistTurn(h); h.done.countDown(); Lane lane = lane(h.botId); Bot b = bots.get(h.botId);
                 if (lane.running == h) { lane.running = null; TurnHandle next = lane.queue.poll(); if (next != null) start(b, lane, next); }
                 refresh(b, lane);
             }

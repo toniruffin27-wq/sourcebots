@@ -41,6 +41,7 @@ public class BotHttpServerTest {
         Object[] sp = call("POST", "/bots/" + id + "/prompts", "{\"text\":\"there\"}", TOKEN); eq(sp[0], 202, "3 send prompt async");
         String turn = j(sp).getString("turnId");
         Object[] tp = call("GET", "/turns/" + turn + "?waitMs=5000", null, TOKEN); eq(j(tp).getString("status"), "completed", "poll turn"); eq(j(tp).getString("reply"), "hi there", "turn reply");
+        Object[] rtl = call("GET", "/turns?limit=5", null, TOKEN); eq(rtl[0], 200, "v0.8.11 recent turns"); eq(j(rtl).getJSONArray("turns").length() >= 1, true, "v0.8.11 recent turns listed");
         Object[] sy = call("POST", "/bots/" + id + "/prompts", "{\"text\":\"sync\",\"async\":false,\"policy\":\"queue\"}", TOKEN); eq(sy[0], 200, "sync prompt"); eq(j(sy).getString("reply"), "hi sync", "sync reply");
         eq(call("POST", "/bots/" + id + "/prompts", "{\"text\":\"x\",\"policy\":\"bogus\"}", TOKEN)[0], 400, "bad policy");
         eq(call("POST", "/bots/" + id + "/prompts", "{\"text\":\"x\",\"attachments\":[\"../../etc/passwd\"]}", TOKEN)[0], 400, "attachment outside workspace");

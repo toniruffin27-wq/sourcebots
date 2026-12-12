@@ -24,7 +24,7 @@ final class RuntimeHost {
                     List<String[]> msgs = new ArrayList<>(); for (BotRuntime.Turn x : turns) msgs.add(new String[]{x.role, x.text});
                     return Brain.converse(prefs, null, system, msgs);
                 }, cfg);
-                for (Store.Bot b : copies) rt.importBot(b.id, b.name, b.description);
+                for (Store.Bot b : copies) if (!rt.wasDeleted(b.id)) rt.importBot(b.id, b.name, b.description);   // v0.8.11: a deleted bot never comes back
                 rt.startScheduler(); runtime = rt;
                 BotHttpServer s = new BotHttpServer(rt, token(prefs)); port = s.start(BotHttpServer.DEFAULT_PORT); server = s;
             } catch (Throwable e) { error = String.valueOf(e.getMessage()); }
@@ -36,6 +36,15 @@ final class RuntimeHost {
         String t = p.getString("runtimeToken", "");
         if (t.isEmpty()) { byte[] b = new byte[24]; new SecureRandom().nextBytes(b); StringBuilder s = new StringBuilder(); for (byte x : b) s.append(String.format("%02x", x)); t = s.toString(); p.edit().putString("runtimeToken", t).apply(); }
         return t;
+    }
+    /** v0.8.11: the loopback address shown and copied in the Bot runtime panel. */
+    static String endpoint() { return "http://127.0.0.1:" + (port > 0 ? port : BotHttpServer.DEFAULT_PORT); }
+    /** Token with the middle hidden, for display; Copy gives the whole token. */
+    static String masked(SharedPreferences p) { String t = token(p); return t.length() <= 8 ? "••••" : t.substring(0, 4) + "••••••••" + t.substring(t.length() - 4); }
+    /** Bots made in the app after start-up join the runtime too (never re-adds a deleted bot). */
+    static void sync(List<Store.Bot> appBots) {
+        BotRuntime rt = runtime; if (rt == null) return;
+        for (Store.Bot b : new ArrayList<>(appBots)) if (rt.bot(b.id) == null && !rt.wasDeleted(b.id)) rt.importBot(b.id, b.name, b.description);
     }
     static String summary() { return port > 0 ? "Bot runtime API on http://127.0.0.1:" + port + " (token needed)" : error.isEmpty() ? "Bot runtime starting\u2026" : "Bot runtime didn't start: " + error; }
 }

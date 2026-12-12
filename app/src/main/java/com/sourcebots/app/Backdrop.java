@@ -66,6 +66,11 @@ public class Backdrop extends Drawable {
             draw(c, full, new Sacred.Art(Sacred.Kind.METATRON, t.geoAlpha, Sacred.Place.TOP_RIGHT, 0.30f, density, 0.8f, t.lineRgb));
             if (motifs != null) motifs.drawChat(c, w, h, stroke(t.motifAlpha), density);
         } else if (kind == Kind.LOCK) {
+            // v0.8.11 Part 9: soft light peach at the bottom of the lock gradient (Great Source AI lock style)
+            float top = h * SuiteStyle.LOCK_PEACH_FROM; int peach = SuiteStyle.lockPeach(t.night);
+            Paint pe = new Paint(Paint.ANTI_ALIAS_FLAG);
+            pe.setShader(new LinearGradient(0, top, 0, h, new int[]{peach & 0x00FFFFFF, peach}, null, Shader.TileMode.CLAMP));
+            c.drawRect(0, top, w, h, pe);
             draw(c, full, new Sacred.Art(Sacred.Kind.SRI_YANTRA, t.lockAlpha, Sacred.Place.CENTER, 0.96f, density, 1.2f, t.lineRgb));
             if (motifs != null) motifs.drawLock(c, w, h, stroke(t.motifAlpha * 1.4f), density);
         }

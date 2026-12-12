@@ -34,6 +34,22 @@ public class ThemeTokensTest {
         ok(theme.contains("sky = new int[]{c(\"#7EC8F0\"), c(\"#FAD6A0\"), c(\"#FFD8BE\"), c(\"#FFE5D4\")}"), "day background unchanged");
         ok(theme.contains("sky = new int[]{c(\"#1C1C20\"), c(\"#0A0A0C\"), c(\"#3B3330\")}"), "night background unchanged");
         ok(styles.contains("<item name=\"android:statusBarColor\">#7EC8F0</item>") && f("app/src/main/res/drawable/bg_sky.xml").contains("#7EC8F0"), "window background unchanged");
+        // v0.8.11 Part 9: soft light peach at the bottom of the lock gradient, emblem on lock + empty state, single haptic, Lock now, confirmed delete UI
+        eq(Integer.toHexString(SuiteStyle.LOCK_PEACH_BOTTOM), "ffffe5d4", "lock bottom is soft light peach (same as the day sky's last stop)");
+        ok(theme.contains("c(\"#FFE5D4\")"), "peach matches the day sky");
+        eq(Integer.toHexString(SuiteStyle.lockPeach(false)), "ffffe5d4", "day lock peach opaque");
+        ok((SuiteStyle.lockPeach(true) >>> 24) == SuiteStyle.LOCK_PEACH_NIGHT_ALPHA && (SuiteStyle.lockPeach(true) & 0xFFFFFF) == 0xFFE5D4, "night lock peach is a soft glow");
+        ok(SuiteStyle.LOCK_PEACH_NIGHT_ALPHA > 0x40 && SuiteStyle.LOCK_PEACH_NIGHT_ALPHA < 0xFF, "night peach visible but soft");
+        ok(SuiteStyle.LOCK_PEACH_FROM >= 0.5f && SuiteStyle.LOCK_PEACH_FROM <= 0.8f, "peach sits in the lower part of the screen");
+        String bd = f("app/src/main/java/com/sourcebots/app/Backdrop.java"), lockSrc = f("app/src/main/java/com/sourcebots/app/AppLock.java");
+        ok(bd.contains("SuiteStyle.lockPeach(t.night)") && bd.contains("kind == Kind.LOCK"), "lock backdrop draws the peach finish");
+        ok(lockSrc.contains("R.drawable.ic_suite_emblem") && lockSrc.contains("KEYBOARD_TAP") && lockSrc.contains("ripple_gold"), "lock: vector emblem, one haptic + gold ripple per key");
+        ok(main.contains("R.drawable.ic_suite_emblem"), "empty state shows the vector emblem");
+        ok(!main.contains("v -> { haptic(v); startCall(); }") && main.contains("v -> startCall()"), "call button: exactly one haptic (from barButton)");
+        ok(main.contains("LockSession.manualLock();") && main.contains("R.drawable.ic_lock"), "Lock now wired");
+        ok(main.contains("rt.deleteBot(id, true)") && main.contains("\"Yes, delete it\""), "delete only after one explicit confirmation");
+        ok(main.contains("showRuntimePanel()") && main.contains("RuntimeHost.endpoint()") && main.contains("rt.recentTurns(") && main.contains("rt.wakes()"), "Bot runtime panel wired");
+        for (String v : new String[]{"ic_lock", "ic_alert", "ic_suite_emblem", "ic_call", "ic_mic"}) ok(f("app/src/main/res/drawable/" + v + ".xml").contains("<vector"), v + " is a VectorDrawable");
         // safety filters intact
         String clip = f("app/src/main/java/com/sourcebots/app/ClipMaker.java");
         ok(clip.contains("porn") && clip.contains("nsfw") && clip.contains("ADULT_REFUSAL"), "adult/explicit filter intact");

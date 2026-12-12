@@ -155,7 +155,7 @@ public class MainActivity extends Activity {
         store = new Store(getFilesDir());
         biz = new Biz(getFilesDir());
         conns = new ConnRun(getFilesDir(), prefs);
-        RuntimeHost.start(this, prefs, store.bots);   // v0.8.9 bot runtime + 127.0.0.1 API (no delete, async turns, memory, schedules)
+        RuntimeHost.start(this, prefs, store.bots);   // v0.8.9 bot runtime + 127.0.0.1 API (async turns, memory, schedules); v0.8.11 confirmed delete
         ReminderReceiver.scheduleAll(this, biz);
         current = store.bot(prefs.getString("currentBot", ""));
         if (current == null && !store.bots.isEmpty()) current = store.bots.get(0);
@@ -552,6 +552,7 @@ public class MainActivity extends Activity {
         bar.addView(barButton(th.night ? R.drawable.ic_sun : R.drawable.ic_moon, th.night ? "Switch to day mode" : "Switch to night mode", v -> toggleTheme()));
         bar.addView(barButton(R.drawable.ic_more, "More", this::showOverflow));
         bar.addView(barButton(R.drawable.ic_gear, "Settings", v -> showSettings()));
+        bar.addView(barButton(R.drawable.ic_lock, "Lock now. SourceBots asks for your code again.", v -> lockNow()));   // v0.8.11
         root.addView(bar);
 
         View line = new View(this);
@@ -667,7 +668,7 @@ public class MainActivity extends Activity {
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
         input.setTextSize(15);
         inputBar.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        ImageButton call = barButton(R.drawable.ic_call, "Open dialogue: a voice call with this bot", v -> { haptic(v); startCall(); });   // v0.7.2
+        ImageButton call = barButton(R.drawable.ic_call, "Open dialogue: a voice call with this bot", v -> startCall());   // v0.7.2; v0.8.11: barButton gives the one haptic tap (no double tap)
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(36), dp(44));
         cp.leftMargin = dp(2);
         inputBar.addView(call, cp);
@@ -712,6 +713,7 @@ public class MainActivity extends Activity {
 
     void show(String s) {
         screen = s;
+        pruneDeleted();   // v0.8.11: bots deleted through the runtime API leave the app too
         content.removeAllViews();
         renderBotRow();
         brainPill.setText(Brain.label(prefs));
@@ -833,10 +835,14 @@ public class MainActivity extends Activity {
         ev.setOrientation(LinearLayout.VERTICAL);
         ev.setGravity(Gravity.CENTER);
         ev.setPadding(dp(24), dp(24), dp(24), dp(24));
-        View seed = new View(this);
+        FrameLayout seed = new FrameLayout(this);   // v0.8.11 Part 9: SourceSuite vector emblem inside the seed of life
         seed.setBackground(new Sacred.Art(Sacred.Kind.SEED_OF_LIFE, th.night ? 0.20f : 0.28f, Sacred.Place.CENTER, 1f, dens, 1.2f, th.lineRgb));
-        seed.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        ev.addView(seed, new LinearLayout.LayoutParams(dp(150), dp(150)));
+        seed.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        android.widget.ImageView em = new android.widget.ImageView(this);
+        em.setImageResource(R.drawable.ic_suite_emblem);
+        em.setElevation(dp(3));
+        seed.addView(em, new FrameLayout.LayoutParams(dp(SuiteStyle.EMBLEM_EMPTY_DP), dp(SuiteStyle.EMBLEM_EMPTY_DP), Gravity.CENTER));
+        ev.addView(seed, new LinearLayout.LayoutParams(dp(170), dp(170)));
         TextView t = goldText("Your bots live here", script, 40);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(8), dp(8), dp(8), 0);
@@ -1009,15 +1015,27 @@ public class MainActivity extends Activity {
         return outer;
     }
 
+    /** v0.8.11 Part 9: honest in-flight state, a small gold spinner beside the words (shown only while a reply is really running). */
     private View statusRow(String s) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(bubbleBg(true));
+        row.setPadding(dp(13), dp(9), dp(15), dp(9));
+        android.widget.ProgressBar pb = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+        pb.setIndeterminate(true);
+        pb.setIndeterminateTintList(ColorStateList.valueOf(th.asstText));
+        pb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(pb, new LinearLayout.LayoutParams(dp(18), dp(18)));
         TextView tv = new TextView(this);
         tv.setText(s);
         tv.setTextColor(th.asstText);
         tv.setTextSize(14);
-        tv.setBackground(bubbleBg(true));
-        tv.setPadding(dp(13), dp(9), dp(13), dp(9));
-        tv.setLayoutParams(rowParams(false));
-        return tv;
+        tv.setPadding(dp(10), 0, 0, 0);
+        row.addView(tv);
+        row.setContentDescription(s);
+        row.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        row.setLayoutParams(rowParams(false));
+        return row;
     }
 
     private View systemRow(String text, final Runnable retry) {
@@ -1025,11 +1043,20 @@ public class MainActivity extends Activity {
         b.setOrientation(LinearLayout.VERTICAL);
         b.setBackground(rounded(th.sysBg, th.sysStroke, 14));
         b.setPadding(dp(13), dp(9), dp(13), dp(9));
+        LinearLayout head = new LinearLayout(this);   // v0.8.11 Part 9: crisp vector alert icon on every error
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView ic = new android.widget.ImageView(this);
+        ic.setImageResource(R.drawable.ic_alert);
+        ic.setColorFilter(th.sysText);
+        ic.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        head.addView(ic, new LinearLayout.LayoutParams(dp(18), dp(18)));
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextColor(th.sysText);
         tv.setTextSize(14);
-        b.addView(tv);
+        tv.setPadding(dp(8), 0, 0, 0);
+        head.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        b.addView(head);
         if (retry != null) {
             TextView r = pill("\u21BB Retry", true);
             r.setContentDescription("Retry");
@@ -1189,6 +1216,21 @@ public class MainActivity extends Activity {
             row.addView(cards.get(i), lp);
         }
         if (row != null) for (int k = row.getChildCount(); k < cols; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        BotRuntime rt = RuntimeHost.runtime;   // v0.8.11: bots created through the runtime API are listed too
+        if (rt != null) {
+            RuntimeHost.sync(store.bots);
+            List<BotRuntime.Bot> api = new ArrayList<>();
+            for (BotRuntime.Bot rb : rt.list()) if (store.bot(rb.id) == null) api.add(rb);
+            if (!api.isEmpty()) {
+                section(col, "Created through the runtime API  (" + api.size() + ")");
+                TextView s2 = metaText("Bots another app on this tablet made on " + RuntimeHost.endpoint() + ". Tap Transcript to read one, or Delete to remove it.");
+                s2.setTextSize(13);
+                s2.setPadding(0, dp(4), 0, dp(4));
+                col.addView(s2);
+                for (BotRuntime.Bot rb : api) col.addView(runtimeBotRow(rb));
+            }
+        } else col.addView(metaText("Bot runtime starting\u2026"));
+        addBtn(col, "Bot runtime panel\u2026", v -> showRuntimePanel());
         section(col, "Not yet");
         TextView ny = new TextView(this);
         ny.setText(NOT_YET);
@@ -1240,10 +1282,19 @@ public class MainActivity extends Activity {
         st.setAlpha(0.8f);
         st.setPadding(0, dp(6), 0, dp(6));
         card.addView(st);
+        LinearLayout acts = new LinearLayout(this);   // v0.8.11: Edit and Delete side by side
+        acts.setGravity(Gravity.CENTER);
         TextView edit = pill("Edit", false);
         edit.setContentDescription("Edit " + b.name);
-        edit.setOnClickListener(v -> editBot(b));
-        card.addView(edit, new LinearLayout.LayoutParams(dp(90), dp(30)));
+        edit.setOnClickListener(v -> { haptic(v); editBot(b); });
+        acts.addView(edit, new LinearLayout.LayoutParams(dp(80), dp(30)));
+        TextView del = pill("Delete", false);
+        del.setContentDescription("Delete " + b.name + ". Asks you to confirm first.");
+        del.setOnClickListener(v -> { haptic(v); confirmDeleteBot(b.id, b.name); });
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(80), dp(30));
+        dl.leftMargin = dp(6);
+        acts.addView(del, dl);
+        card.addView(acts);
         card.setContentDescription(b.name + ". " + b.tagline + ". " + (working ? "Working. " : "Ready. ") + open + " open tasks. Double-tap to chat.");
         card.setOnClickListener(v -> { haptic(v); openBot(b); });
         return card;
@@ -3054,10 +3105,12 @@ public class MainActivity extends Activity {
         addBtn(box, "Choose a Source Voice voice\u2026", v -> pickNeuralVoice(nvShow));
         addBtn(box, "Set up Source Voice in Termux", v -> saveSourceVoice());
         section(box, "Bot runtime");   // v0.8.9
-        box.addView(dialogTextSmall(RuntimeHost.summary() + ". Local apps such as Termux can create bots, send prompts, read transcripts and schedule wake-ups. Bots are permanent there."));
-        addBtn(box, "Copy runtime API token", v -> { ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("SourceBots runtime token", RuntimeHost.token(prefs))); toast("Token copied"); });
+        box.addView(dialogTextSmall(RuntimeHost.summary() + ". Local apps such as Termux can create bots, send prompts, read transcripts and schedule wake-ups. A bot is deleted only after you say yes to one confirmation."));
+        addBtn(box, "Open Bot runtime panel\u2026", v -> { closeDialogs(); showRuntimePanel(); });   // v0.8.11
+        addBtn(box, "Copy runtime API token", v -> copyRuntimeToken());
         section(box, "App lock");
-        box.addView(dialogTextSmall("SourceBots asks for your code only when it starts fresh. Switching apps, Home, screen timeout and DeX or Multi-Window never ask again."));
+        box.addView(dialogTextSmall("SourceBots asks for your code only when it starts fresh or when you tap Lock now. Switching apps, Home, screen timeout and DeX or Multi-Window never ask again."));
+        addBtn(box, "\uD83D\uDD12  Lock now", v -> lockNow());   // v0.8.11: LockSession.manualLock()
         Button cc = goldButton("Change code");
         cc.setAllCaps(false);
         cc.setContentDescription("Change the app lock code. Asks for the current code first.");
@@ -3319,6 +3372,8 @@ public class MainActivity extends Activity {
         pm.getMenu().add(0, 34, 0, "Secure hand-over (logins and cards)\u2026");
         pm.getMenu().add(0, 35, 0, "Payments (recurring, PIN)\u2026");
         pm.getMenu().add(0, 36, 0, "Rundown (today, read aloud)\u2026");
+        pm.getMenu().add(0, 42, 0, "Bot runtime panel\u2026");   // v0.8.11
+        pm.getMenu().add(0, 41, 0, "Lock now");   // v0.8.11
         pm.getMenu().add(0, 1, 0, "What works and what's not yet");
         pm.getMenu().add(0, 2, 0, "About SourceBots");
         pm.setOnMenuItemClickListener(it -> {
@@ -3351,6 +3406,8 @@ public class MainActivity extends Activity {
             else if (id == 38) webSearchDialog(true);
             else if (id == 39) openBrowser(null);
             else if (id == 40) crossBotSearch();
+            else if (id == 41) lockNow();
+            else if (id == 42) showRuntimePanel();
             else if (id == 1) show("works");
             else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.9 (UNTESTED on a device).\nNew in 0.7.9: Great Source can send something to a named bot (\"send that to my bot Robert\"). After the app lock it goes to the nearest bot name, or asks which bot. It starts the bot only if Android confirms it came from the real Great Source app and you allowed it in Permissions; otherwise it waits as a draft for SEND. Buy, Delete, Install, Hands, Termux and app builds still stop for your tap.\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
@@ -3364,7 +3421,7 @@ public class MainActivity extends Activity {
         Button b = goldButton(label);
         b.setAllCaps(false);
         b.setContentDescription(label);
-        b.setOnClickListener(l);
+        b.setOnClickListener(v -> { haptic(v); if (l != null) l.onClick(v); });   // v0.8.11 Part 9: one haptic tap on every panel button
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
         lp.topMargin = dp(8);
         box.addView(b, lp);
@@ -3889,6 +3946,160 @@ public class MainActivity extends Activity {
             ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (r != null && !r.isEmpty()) { input.setText(r.get(0)); input.setSelection(input.getText().length()); }
         }
+    }
+
+    // ===== v0.8.11 Part 9: Lock now, Bot runtime panel, confirmed bot delete =====
+
+    /** Lock now: LockSession.manualLock() ends this process's unlock on purpose. Home, app switch, DeX and Multi-Window still never re-lock. */
+    void lockNow() {
+        closeDialogs();
+        LockSession.manualLock();
+        showLock();
+    }
+
+    void copyRuntimeToken() {
+        ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("SourceBots runtime token", RuntimeHost.token(prefs)));
+        toast("Token copied");
+    }
+
+    /** Removes app bots that a confirmed delete through the runtime API already removed (with their chat, tasks and schedules). */
+    private void pruneDeleted() {
+        BotRuntime rt = RuntimeHost.runtime;
+        if (rt == null || store == null) return;
+        for (Store.Bot b : new ArrayList<>(store.bots)) if (rt.wasDeleted(b.id)) forgetBot(b.id);
+    }
+
+    private void forgetBot(String id) {
+        store.removeBot(id);
+        Sched.deleteForBot(this, id);
+        if (current != null && current.id.equals(id)) { current = null; msgs = null; prefs.edit().remove("currentBot").apply(); if ("chat".equals(screen)) screen = "bots"; }
+        if (id.equals(workingBot)) workingBot = null;
+    }
+
+    private String ago(long t) { return t <= 0 ? "never" : DateUtils.getRelativeTimeSpanString(t, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(); }
+
+    private String botName(BotRuntime rt, String id) { BotRuntime.Bot b = rt.bot(id); if (b != null) return b.name; Store.Bot s = store.bot(id); return s != null ? s.name : id; }
+
+    /** One runtime bot as a rounded gold-trimmed row: name, status, last active, Transcript and Delete. */
+    View runtimeBotRow(final BotRuntime.Bot b) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setBackground(rounded(th.night ? c("#66000000") : c("#CCFFFDF8"), th.fieldStroke, SuiteStyle.RADIUS_CARD));
+        row.setPadding(dp(14), dp(10), dp(14), dp(10));
+        TextView n = new TextView(this);
+        n.setText(b.name);
+        n.setTypeface(SourceSuiteUi.MEDIUM);
+        n.setTextSize(16);
+        n.setTextColor(th.dialogText);
+        row.addView(n);
+        boolean busy = BotRuntime.BUSY.equals(b.status);
+        TextView st = metaText((busy ? "\u25CF Busy" : "\u25CB Idle") + "  \u00B7  last active " + ago(b.lastActive) + (b.description.isEmpty() ? "" : "\n" + (b.description.length() > 140 ? b.description.substring(0, 139) + "\u2026" : b.description)));
+        st.setTextSize(12);
+        st.setPadding(0, dp(2), 0, dp(6));
+        row.addView(st);
+        LinearLayout acts = new LinearLayout(this);
+        TextView tr = pill("Transcript", false);
+        tr.setContentDescription("Read " + b.name + "'s transcript");
+        tr.setOnClickListener(v -> { haptic(v); showRuntimeTranscript(b.id); });
+        acts.addView(tr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
+        TextView del = pill("Delete\u2026", false);
+        del.setContentDescription("Delete " + b.name + ". Asks you to confirm first.");
+        del.setOnClickListener(v -> { haptic(v); confirmDeleteBot(b.id, b.name); });
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+        dl.leftMargin = dp(8);
+        acts.addView(del, dl);
+        row.addView(acts);
+        row.setContentDescription(b.name + (busy ? ", busy" : ", idle") + ", last active " + ago(b.lastActive));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    /** Bot runtime panel: status, loopback endpoint and copyable token, every bot, scheduled wake-ups, recent turns (kept across restarts) and the deletion audit. */
+    void showRuntimePanel() {
+        LinearLayout box = dialogBox();
+        section(box, "Status");
+        box.addView(dialogTextSmall(RuntimeHost.summary()));
+        box.addView(dialogTextSmall("Endpoint: " + RuntimeHost.endpoint() + "\nToken: " + RuntimeHost.masked(prefs) + "  (send it as Authorization: Bearer)"));
+        addBtn(box, "Copy runtime API token", v -> copyRuntimeToken());
+        addBtn(box, "Copy endpoint", v -> { copy(RuntimeHost.endpoint()); });
+        final BotRuntime rt = RuntimeHost.runtime;
+        if (rt == null) {
+            box.addView(statusRow(RuntimeHost.error.isEmpty() ? "Bot runtime starting\u2026" : "Bot runtime didn't start: " + RuntimeHost.error));
+            showThemed(themedDialog("Bot runtime").setView(wrap(box)).setPositiveButton("Close", null));
+            return;
+        }
+        RuntimeHost.sync(store.bots);
+        List<BotRuntime.Bot> bots = rt.list();
+        section(box, "Bots  (" + bots.size() + ")");
+        if (bots.isEmpty()) box.addView(dialogTextSmall("No bots yet. Create one in Your bots, or POST /bots from Termux."));
+        for (BotRuntime.Bot b : bots) box.addView(runtimeBotRow(b));
+        section(box, "Scheduled wake-ups");
+        List<BotRuntime.Wake> ws = rt.wakes();
+        StringBuilder wsb = new StringBuilder();
+        for (BotRuntime.Wake w : ws) {
+            wsb.append(w.active ? "\u25CF " : "\u25CB ").append(botName(rt, w.botId)).append("  \u00B7  ").append(w.kind);
+            if (w.intervalMs > 0) wsb.append(" every ").append(w.intervalMs / 60000L).append(" min");
+            wsb.append(w.active ? "  \u00B7  next " + ago(w.nextAt) : "  \u00B7  finished").append("  \u00B7  ran ").append(w.runs).append(w.runs == 1 ? " time" : " times");
+            if (!w.tasks.isEmpty()) wsb.append("\n   tasks: ").append(android.text.TextUtils.join(", ", w.tasks));
+            wsb.append('\n');
+        }
+        box.addView(dialogTextSmall(ws.isEmpty() ? "None scheduled. Bots or local apps can add them with POST /bots/{id}/schedule." : wsb.toString().trim()));
+        section(box, "Recent turns (kept across restarts)");
+        StringBuilder tsb = new StringBuilder();
+        for (JSONObject t : rt.recentTurns(null, 12)) {
+            String p = t.optString("prompt", "");
+            tsb.append(botName(rt, t.optString("botId"))).append("  \u00B7  ").append(t.optString("status"));
+            if (t.optLong("finishedAt") > 0) tsb.append("  \u00B7  ").append(ago(t.optLong("finishedAt")));
+            if (!p.isEmpty()) tsb.append("\n   \u201C").append(p.length() > 80 ? p.substring(0, 79) + "\u2026" : p).append('\u201D');
+            if (!t.optString("error").isEmpty()) tsb.append("\n   ").append(t.optString("error"));
+            tsb.append('\n');
+        }
+        box.addView(dialogTextSmall(tsb.length() == 0 ? "No turns yet." : tsb.toString().trim()));
+        section(box, "Deletion audit (deletions.log)");
+        StringBuilder dsb = new StringBuilder();
+        for (JSONObject r : rt.deletions(5)) dsb.append(r.optString("name")).append("  \u00B7  ").append(ago(r.optLong("timestamp"))).append("  \u00B7  confirmed\n");
+        box.addView(dialogTextSmall(dsb.length() == 0 ? "No bots deleted." : dsb.toString().trim()));
+        showThemed(themedDialog("Bot runtime").setView(wrap(box)).setPositiveButton("Close", null));
+    }
+
+    /** A runtime bot's transcript (newest 60 turns), with Copy. */
+    void showRuntimeTranscript(String botId) {
+        BotRuntime rt = RuntimeHost.runtime;
+        if (rt == null) { notDone("The bot runtime is still starting."); return; }
+        try {
+            List<BotRuntime.Turn> all = rt.transcript(botId, 0, 0);
+            StringBuilder s = new StringBuilder();
+            for (BotRuntime.Turn t : all.subList(Math.max(0, all.size() - 60), all.size()))
+                s.append('#').append(t.seq).append("  ").append(t.role).append("  \u00B7  ").append(ago(t.timestamp)).append('\n').append(t.text).append("\n\n");
+            final String text = s.length() == 0 ? "No turns yet." : s.toString().trim();
+            showThemed(themedDialog(botName(rt, botId) + " \u00B7 transcript").setView(wrap(withText(text))).setPositiveButton("Close", null).setNeutralButton("Copy", (x, y) -> copy(text)));
+        } catch (Exception e) { notDone(errText(e)); }
+    }
+
+    /** Kate's bot deletion override: one explicit confirmation, then BotRuntime.deleteBot(id, true) removes the bot everywhere and logs it to deletions.log. Never automatic. */
+    void confirmDeleteBot(final String id, final String name) {
+        final BotRuntime rt = RuntimeHost.runtime;
+        if (rt == null) { notDone("The bot runtime is still starting, so nothing was deleted. Try again in a moment."); return; }
+        showThemed(themedDialog("Delete " + name + "?").setView(dialogText("This removes " + name + " for good: its chat and transcript, memory, attached files, scheduled wake-ups, tasks and saved turn status. The delete is written to the audit log. It can't be undone."))
+                .setPositiveButton("Yes, delete it", (x, y) -> new Thread(() -> {
+                    String err = null;
+                    try {
+                        Store.Bot sb = store.bot(id);
+                        if (rt.bot(id) == null && sb != null) rt.importBot(sb.id, sb.name, sb.description);
+                        rt.deleteBot(id, true);
+                    } catch (Exception e) { err = errText(e); }
+                    final String fe = err;
+                    ui.post(() -> {
+                        if (fe != null) { notDone("Not deleted: " + fe); return; }
+                        forgetBot(id);
+                        closeDialogs();
+                        show(screen);
+                        toast(name + " deleted");
+                    });
+                }, "bot-delete").start())
+                .setNegativeButton("Cancel", null));
     }
 
     // ===== Great Source AI styling helpers (same values as GSAI) =====

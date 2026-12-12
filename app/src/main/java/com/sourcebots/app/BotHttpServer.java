@@ -102,8 +102,11 @@ final class BotHttpServer {
             }
             if (p.length == 3 && "turns".equals(p[1]) && "GET".equals(method)) {
                 long wait = lng(qp.get("waitMs")); BotRuntime.TurnHandle th = wait > 0 ? rt.await(p[2], Math.min(wait, 120_000L)) : rt.turn(p[2]);
-                return th == null ? ok(404, err("No turn " + p[2] + ".")) : ok(200, th.json());
+                if (th != null) return ok(200, th.json());
+                JSONObject saved = rt.turnSummary(p[2]);   // v0.8.11: finished turns from before a restart
+                return saved == null ? ok(404, err("No turn " + p[2] + ".")) : ok(200, saved);
             }
+            if (p.length == 2 && "turns".equals(p[1]) && "GET".equals(method)) { JSONArray a = new JSONArray(); for (JSONObject r : rt.recentTurns(qp.get("botId"), (int) lng(qp.get("limit")))) a.put(r); return ok(200, new JSONObject().put("turns", a)); }
             if (p.length == 2 && "reports".equals(p[1]) && "GET".equals(method)) { JSONArray a = new JSONArray(); for (JSONObject r : rt.reports((int) lng(qp.get("limit")))) a.put(r); return ok(200, new JSONObject().put("reports", a)); }
             return ok(404, err("Unknown endpoint " + method + " " + path));
         } catch (BotRuntime.RuntimeError e) { return ok(e.http, err(e.getMessage())); }

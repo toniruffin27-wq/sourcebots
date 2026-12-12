@@ -37,7 +37,10 @@ public class BotRuntimeTest {
             File ws = new File(dd, "workspace/" + gone.id); ws.mkdirs(); Files.write(new File(ws, "f.txt").toPath(), "x".getBytes("UTF-8"));
             dr.schedule(gone.id, "interval", System.currentTimeMillis() + 3_600_000L, 3_600_000L, Arrays.asList("check"));
             ok(new File(dd, "transcripts/" + gone.id + ".jsonl").exists() && new File(dd, "memory/" + gone.id + ".json").exists() && dr.wakes().size() == 1, "delete setup");
+            eq(dr.recentTurns(gone.id, 5).size(), 1, "v0.8.11 finished turn summary saved"); ok(!dr.wasDeleted(gone.id), "not deleted yet");
             dr.deleteBot(gone.id, true);
+            eq(dr.recentTurns(gone.id, 5).size(), 0, "v0.8.11 saved turn summaries removed on delete"); ok(dr.wasDeleted(gone.id) && !dr.wasDeleted(keep.id), "v0.8.11 deleted id remembered, no re-import");
+            eq(dr.deletions(5).size(), 1, "v0.8.11 audit list"); eq(dr.deletions(5).get(0).optString("name"), "Temp", "audit names the bot");
             ok(dr.bot(gone.id) == null && dr.list().size() == 1 && dr.bot(keep.id) != null, "registry removed, other bot kept");
             ok(!new File(dd, "transcripts/" + gone.id + ".jsonl").exists(), "transcript removed");
             ok(!new File(dd, "memory/" + gone.id + ".json").exists() && dr.memory.all(gone.id).isEmpty(), "memory removed");
@@ -89,6 +92,13 @@ public class BotRuntimeTest {
         ok(!oldReplied, "superseded turn never appends a reply"); eq(sr.bot(b.id).status, "idle", "idle after supersede");
         BotRuntime fr = new BotRuntime(tmp(), (sys, ctx) -> { throw new Exception("brain down"); }, c); BotRuntime.Bot fb = fr.create("F", "");
         BotRuntime.TurnHandle fh = fr.send(fb.id, "hi", null, null); fr.await(fh.turnId, 5000); eq(fh.status, "failed", "failed status"); eq(fh.error, "brain down", "error text"); eq(fr.bot(fb.id).status, "idle", "idle after failure");
+        {   // v0.8.11: finished turn status survives a restart
+            BotRuntime fr2 = new BotRuntime(fr.dir, echo, c); ok(fr2.turn(fh.turnId) == null, "handle gone after restart");
+            eq(fr2.turnSummary(fh.turnId).optString("status"), "failed", "failed status survives restart"); eq(fr2.turnSummary(fh.turnId).optString("error"), "brain down", "error survives restart");
+            eq(fr2.recentTurns(null, 5).size(), 1, "recent turns from disk"); ok(fr2.turnSummary("turn-nope") == null, "unknown turn null"); fr2.shutdown();
+            BotRuntime sr2 = new BotRuntime(sr.dir, echo, c); eq(sr2.turnSummary(old.turnId).optString("status"), "superseded", "superseded status survives restart"); eq(sr2.turnSummary(nw.turnId).optString("reply"), "r short", "completed reply survives restart");
+            eq(sr2.recentTurns(b.id, 0).get(0).optString("turnId"), nw.turnId, "newest first"); sr2.shutdown();
+        }
         eq(BotRuntime.BusyPolicy.parse(""), BotRuntime.BusyPolicy.SUPERSEDE, "default policy"); eq(BotRuntime.BusyPolicy.parse("queue"), BotRuntime.BusyPolicy.QUEUE, "parse queue");
         // worker pool limit
         final AtomicInteger live = new AtomicInteger(), peak = new AtomicInteger();

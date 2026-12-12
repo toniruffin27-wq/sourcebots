@@ -87,6 +87,16 @@ final class Store {
 
     Bot bot(String id) { for (Bot b : bots) if (b.id.equals(id)) return b; return null; }
 
+    /** v0.8.11 confirmed bot delete: removes the bot, its tasks, its chat file and its own picture. */
+    void removeBot(String id) {
+        Bot b = bot(id); if (b == null) return;
+        bots.remove(b);
+        for (java.util.Iterator<Task> it = tasks.iterator(); it.hasNext(); ) if (id.equals(it.next().botId)) it.remove();
+        new File(dir, "chats/" + id + ".json").delete();
+        if (b.photo != null && !b.photo.isEmpty()) { File f = avatarFile(b.photo); boolean shared = false; for (Bot o : bots) if (b.photo.equals(o.photo)) shared = true; if (!shared) f.delete(); }
+        saveBots(); saveTasks();
+    }
+
     void saveBots() {
         try { JSONArray a = new JSONArray(); for (Bot b : bots) a.put(b.json()); write(new File(dir, "bots.json"), a.toString()); } catch (Exception ignored) {}
     }

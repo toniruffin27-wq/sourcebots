@@ -69,6 +69,14 @@ final class AppLock extends FrameLayout {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
+        // v0.8.11 Part 9: SourceSuite vector emblem above the name (VectorDrawable, crisp on the Tab S11)
+        android.widget.ImageView emblem = new android.widget.ImageView(ctx);
+        emblem.setImageResource(R.drawable.ic_suite_emblem);
+        emblem.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        emblem.setElevation(dp(4));
+        LinearLayout.LayoutParams emLp = new LinearLayout.LayoutParams(dp(SuiteStyle.EMBLEM_LOCK_DP), dp(SuiteStyle.EMBLEM_LOCK_DP));
+        emLp.bottomMargin = dp(4);
+        col.addView(emblem, emLp);
         TextView logo = new TextView(ctx);
         logo.setText("SourceBots");
         logo.setTypeface(script);
@@ -129,10 +137,11 @@ final class AppLock extends FrameLayout {
                 if ("C".equals(k) || "<".equals(k)) { g = new GradientDrawable(); g.setColor(Color.parseColor("#99000000")); }
                 else g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.parseColor("#F3D27A"), Color.parseColor("#D4AF37"), Color.parseColor("#B8902E")});
                 g.setShape(GradientDrawable.OVAL);
-                g.setStroke(dp(1), Color.parseColor("#FFE9A8"));
+                g.setStroke(dp(SuiteStyle.TRIM_THIN_DP), SuiteStyle.GOLD_TRIM[0]);   // v0.8.11: champagne-gold trim
                 b.setBackground(g);
+                b.setForeground(ctx.getDrawable(R.drawable.ripple_gold));   // v0.8.11: gold ripple on every key
                 b.setContentDescription("<".equals(k) ? "Delete last digit" : "C".equals(k) ? "Clear" : k);
-                b.setOnClickListener(v -> key(k));
+                b.setOnClickListener(v -> { v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); key(k); });   // v0.8.11: one crisp tap per key
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(72), dp(72));
                 lp.setMargins(dp(9), dp(7), dp(9), dp(7));
                 row.addView(b, lp);
