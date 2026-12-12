@@ -15,7 +15,8 @@ final class HandoffLogic {
 
     static final String ACTION = "com.sourcebots.action.SEND_TO_BOT";
     static final String X_BOT = "bot_name", X_TEXT = "text", X_SOURCE = "source", X_START = "start";
-    static final String SOURCE_GS = "great_source";
+    static final String SOURCE_GS = "great_source", SOURCE_SEVZ = "sevz";
+    static final String SEVZ_PKG = "com.sourceai.sevz";
     static final String GS_PKG = "com.unfiltered.chat";
     static final String GS_CERT = UpdateLogic.CERT_GSAI_SEVZ;
     static final String PREF_ALLOW = "gsStartBots", PREF_ASKED = "gsStartAsked";
@@ -36,7 +37,16 @@ final class HandoffLogic {
      * current signing certificate of that installed package is the Great Source certificate.
      */
     static boolean callerIsGreatSource(String callingPkg, String launchedFromPkg, String referrerPkg, boolean referrerFromExtra, List<String> gsCerts, boolean gsUidMatches) {
-        boolean seen = GS_PKG.equals(callingPkg) || GS_PKG.equals(launchedFromPkg) || (!referrerFromExtra && GS_PKG.equals(referrerPkg));
+        return callerIs(GS_PKG, callingPkg, launchedFromPkg, referrerPkg, referrerFromExtra, gsCerts, gsUidMatches);
+    }
+
+    /** v0.8.0: the same check for Sevz (com.sourceai.sevz, signed with the same certificate as Great Source). */
+    static boolean callerIsSevz(String callingPkg, String launchedFromPkg, String referrerPkg, boolean referrerFromExtra, List<String> certs, boolean uidMatches) {
+        return callerIs(SEVZ_PKG, callingPkg, launchedFromPkg, referrerPkg, referrerFromExtra, certs, uidMatches);
+    }
+
+    static boolean callerIs(String pkg, String callingPkg, String launchedFromPkg, String referrerPkg, boolean referrerFromExtra, List<String> gsCerts, boolean gsUidMatches) {
+        boolean seen = pkg.equals(callingPkg) || pkg.equals(launchedFromPkg) || (!referrerFromExtra && pkg.equals(referrerPkg));
         if (!seen || !gsUidMatches) return false;
         if (gsCerts == null || gsCerts.isEmpty()) return false;
         for (String c : gsCerts) if (!normCert(GS_CERT).equals(normCert(c))) return false;
@@ -45,10 +55,10 @@ final class HandoffLogic {
 
     static Verdict decide(boolean callerTrusted, String source, boolean startAsked, boolean allowed) {
         if (!startAsked) return new Verdict(Decision.DRAFT, callerTrusted, "start wasn't asked for");
-        if (!SOURCE_GS.equals(source)) return new Verdict(Decision.DRAFT, callerTrusted, "it didn't say it came from Great Source");
+        if (!SOURCE_GS.equals(source) && !SOURCE_SEVZ.equals(source)) return new Verdict(Decision.DRAFT, callerTrusted, "it didn't say it came from Great Source or Sevz");
         if (!callerTrusted) return new Verdict(Decision.DRAFT, false, "Android couldn't confirm it came from the real Great Source app");
         if (!allowed) return new Verdict(Decision.DRAFT, true, "Let Great Source start your bots is off");
-        return new Verdict(Decision.START, true, "from Great Source, allowed");
+        return new Verdict(Decision.START, true, "from " + (SOURCE_SEVZ.equals(source) ? "Sevz" : "Great Source") + ", allowed");
     }
 
     /** "true"/"1"/"yes" in a string extra, or a boolean extra. */

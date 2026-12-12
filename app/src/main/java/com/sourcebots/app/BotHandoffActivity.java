@@ -46,8 +46,8 @@ public class BotHandoffActivity extends Activity {
             Bundle ex = in.getExtras();
             boolean start = HandoffLogic.truthy(ex == null ? null : ex.get(HandoffLogic.X_START));
             String source = in.getStringExtra(HandoffLogic.X_SOURCE);
-            boolean trusted = start && callerIsGreatSource(in);   // only checked when start is asked for
-            boolean allowed = getSharedPreferences("sourcebots", MODE_PRIVATE).getBoolean(HandoffLogic.PREF_ALLOW, false);
+            boolean trusted = start && callerIsApp(in, HandoffLogic.SOURCE_SEVZ.equals(source) ? HandoffLogic.SEVZ_PKG : HandoffLogic.GS_PKG);   // only checked when start is asked for
+            boolean allowed = getSharedPreferences("sourcebots", MODE_PRIVATE).getBoolean(HandoffLogic.PREF_ALLOW, true);
             HandoffLogic.Verdict v = HandoffLogic.decide(trusted, source, start, allowed);
             String token = UUID.randomUUID().toString();
             pending = new Pending(token, name, text, v);
@@ -59,7 +59,7 @@ public class BotHandoffActivity extends Activity {
     }
 
     /** Android's own view of the caller, then the installed Great Source app's signing certificate. */
-    private boolean callerIsGreatSource(Intent in) {
+    private boolean callerIsApp(Intent in, String appPkg) {
         String calling = getCallingPackage();
         String launchedFrom = null;
         int launchedUid = -1;
@@ -76,7 +76,7 @@ public class BotHandoffActivity extends Activity {
         boolean uidOk = true;
         try {
             PackageManager pm = getPackageManager();
-            PackageInfo pi = pm.getPackageInfo(HandoffLogic.GS_PKG, PackageManager.GET_SIGNING_CERTIFICATES);
+            PackageInfo pi = pm.getPackageInfo(appPkg, PackageManager.GET_SIGNING_CERTIFICATES);
             if (pi.signingInfo != null) {
                 Signature[] s = pi.signingInfo.hasMultipleSigners() ? pi.signingInfo.getApkContentsSigners() : pi.signingInfo.getSigningCertificateHistory();
                 if (s != null && s.length > 0) {
@@ -84,9 +84,9 @@ public class BotHandoffActivity extends Activity {
                     else certs.add(sha(s[s.length - 1]));   // the current certificate
                 }
             }
-            if (launchedUid >= 0 && pi.applicationInfo != null && launchedUid != pi.applicationInfo.uid && HandoffLogic.GS_PKG.equals(launchedFrom)) uidOk = false;
+            if (launchedUid >= 0 && pi.applicationInfo != null && launchedUid != pi.applicationInfo.uid && appPkg.equals(launchedFrom)) uidOk = false;
         } catch (Exception e) { return false; }
-        return HandoffLogic.callerIsGreatSource(calling, launchedFrom, refPkg, refExtra, certs, uidOk);
+        return HandoffLogic.callerIs(appPkg, calling, launchedFrom, refPkg, refExtra, certs, uidOk);
     }
 
     private static String sha(Signature s) throws Exception { return UpdateLogic.hex(MessageDigest.getInstance("SHA-256").digest(s.toByteArray())); }

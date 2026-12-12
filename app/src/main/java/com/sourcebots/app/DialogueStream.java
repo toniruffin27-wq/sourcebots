@@ -46,7 +46,7 @@ final class DialogueStream {
 
     /** The text in one stream line, DONE at the end, or null when the line has no text (comments, role-only or empty deltas). */
     static String piece(String line) {
-        String d = DialogueLogic.edit(line);
+        String d = DialogueLogic.sseData(line);
         if (d == null) return null;
         if (d.isEmpty()) return DONE;
         try {

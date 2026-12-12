@@ -237,7 +237,7 @@ public class MainActivity extends Activity {
                     .setNegativeButton("Cancel", null));
             return;
         }
-        boolean allowed = prefs.getBoolean(HandoffLogic.PREF_ALLOW, false);
+        boolean allowed = prefs.getBoolean(HandoffLogic.PREF_ALLOW, true);
         if (h.verdict.callerTrusted && !allowed && !prefs.getBoolean(HandoffLogic.PREF_ASKED, false)) {
             prefs.edit().putBoolean(HandoffLogic.PREF_ASKED, true).apply();
             showThemed(themedDialog("Let Great Source start your bots?").setView(dialogText(
@@ -3342,7 +3342,7 @@ public class MainActivity extends Activity {
         box.addView(dialogTextSmall("Also needs this one-time line in Termux (copy it, paste it in Termux yourself):\n" + UpdateLogic.TERMUX_SETUP_LINE));
         if (!tmx) addBtn(box, "Allow", v -> requestPermissions(new String[]{UpdateLogic.TERMUX_PERMISSION}, 8));
         addBtn(box, "Copy the Termux line", v -> copy(UpdateLogic.TERMUX_SETUP_LINE));
-        final boolean gsOn = prefs.getBoolean(HandoffLogic.PREF_ALLOW, false);
+        final boolean gsOn = prefs.getBoolean(HandoffLogic.PREF_ALLOW, true);
         section(box, "Great Source starts bots " + (gsOn ? "\u2713" : "\u2717"));
         box.addView(dialogTextSmall("When on, \"send that to my bot Robert\" in Great Source sends the text to Robert as your message and he starts at once, only if Android confirms it came from the real Great Source app. When off, it waits as a draft until you tap SEND. Buy, Delete, Install, Hands, Termux and app builds always stop for your tap."));
         addBtn(box, gsOn ? "Turn off" : "Let Great Source start your bots\u2026", v -> {

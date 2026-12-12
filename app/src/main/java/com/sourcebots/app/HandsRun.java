@@ -38,6 +38,7 @@ final class HandsRun implements Runnable {
     @Override public void run() {
         StringBuilder history = new StringBuilder();
         String result = "Stopped.";
+        int okSteps = 0; String lastFail = null;
         try {
             log.log("HANDS", null, bot.name + ": start", task, true);
             for (int step = 1; step <= HandsLogic.MAX_STEPS; step++) {
@@ -52,7 +53,13 @@ final class HandsRun implements Runnable {
                 if (stop) { result = stopWhy; break; }
                 HandsLogic.Cmd c = HandsLogic.parse(reply);
                 if (c == null) { history.append(step).append(". (bot gave no valid step)\n"); continue; }
-                if ("DONE".equals(c.kind)) { result = "Done: " + c.text; break; }
+                if ("DONE".equals(c.kind)) {
+                    // v0.8.0: report Done only when real steps worked and the last step didn't fail
+                    if (lastFail != null) result = "Not finished: the bot said done, but the last step failed (" + lastFail + ").";
+                    else if (okSteps == 0) result = "Not finished: the bot said done, but no step was carried out.";
+                    else result = "Done: " + c.text;
+                    break;
+                }
                 if ("ASK".equals(c.kind)) { result = "Question: " + c.text; break; }
                 boolean acts = "TAP".equals(c.kind) || "TYPE".equals(c.kind) || "SCROLL".equals(c.kind);
                 if (acts) {
@@ -68,7 +75,9 @@ final class HandsRun implements Runnable {
                 try { did = h.act(c, s); } catch (Exception e) { did = "Couldn't: " + e.getMessage(); }
                 history.append(step).append(". ").append(c).append(" \u2192 ").append(did).append('\n');
                 overlay("step " + step + ": " + did);
-                log.log("HANDS", null, bot.name + " step " + step, did, !did.startsWith("Couldn't"));
+                boolean stepOk = !did.startsWith("Couldn't");
+                if (stepOk) { if (!"WAIT".equals(c.kind)) okSteps++; lastFail = null; } else lastFail = did;
+                log.log("HANDS", null, bot.name + " step " + step, did, stepOk);
                 Thread.sleep(1200);
                 if (step == HandsLogic.MAX_STEPS) result = "Stopped after " + HandsLogic.MAX_STEPS + " steps.";
             }
@@ -77,7 +86,7 @@ final class HandsRun implements Runnable {
         } finally {
             current = null;
             final String r = result, steps = history.toString();
-            log.log("HANDS", null, bot.name + ": end", r, !r.startsWith("Stopped"));
+            log.log("HANDS", null, bot.name + ": end", r, r.startsWith("Done:"));
             ui.post(() -> { HandsService h = HandsService.on; if (h != null) h.hideOverlay(); if (done != null) done.finished(bot, r + (steps.isEmpty() ? "" : "\n\nSteps:\n" + steps)); });
         }
     }

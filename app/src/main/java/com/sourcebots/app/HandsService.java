@@ -73,8 +73,8 @@ public final class HandsService extends AccessibilityService {
     /** Runs one command on the given screen. Returns what happened in plain words (shown and logged). */
     String act(HandsLogic.Cmd c, Screen s) throws Exception {
         switch (c.kind) {
-            case "BACK": performGlobalAction(GLOBAL_ACTION_BACK); return "Pressed Back";
-            case "HOME": performGlobalAction(GLOBAL_ACTION_HOME); return "Went Home";
+            case "BACK": if (!performGlobalAction(GLOBAL_ACTION_BACK)) throw new Exception("Android refused Back."); return "Pressed Back";
+            case "HOME": if (!performGlobalAction(GLOBAL_ACTION_HOME)) throw new Exception("Android refused Home."); return "Went Home";
             case "WAIT": return "Waited";
             case "OPEN": {
                 Intent i = getPackageManager().getLaunchIntentForPackage(c.text);
@@ -84,16 +84,16 @@ public final class HandsService extends AccessibilityService {
                 return "Opened " + c.text;
             }
             case "SCROLL": {
-                for (Elem e : s.elems) if (e.scroll) { e.node.performAction("up".equals(c.text) ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD); return "Scrolled " + c.text; }
+                for (Elem e : s.elems) if (e.scroll) { if (e.node.performAction("up".equals(c.text) ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return "Scrolled " + c.text; break; }
                 Rect full = new Rect(); if (!s.elems.isEmpty()) s.elems.get(0).node.getBoundsInScreen(full);
                 int cx = full.centerX(), y1 = full.top + full.height() * 3 / 4, y2 = full.top + full.height() / 4;
-                swipe(cx, "up".equals(c.text) ? y2 : y1, cx, "up".equals(c.text) ? y1 : y2);
+                if (!swipe(cx, "up".equals(c.text) ? y2 : y1, cx, "up".equals(c.text) ? y1 : y2)) throw new Exception("Couldn't scroll " + c.text + ".");
                 return "Swiped " + c.text;
             }
             case "TAP": {
                 Elem e = pick(s, c.index);
                 if (e.node.isClickable() && e.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "Tapped [" + e.index + "] " + e.text;
-                tapAt(e.r.centerX(), e.r.centerY());
+                if (!tapAt(e.r.centerX(), e.r.centerY())) throw new Exception("Couldn't tap [" + e.index + "].");
                 return "Tapped [" + e.index + "] " + e.text;
             }
             case "TYPE": {
@@ -109,8 +109,8 @@ public final class HandsService extends AccessibilityService {
         }
     }
     private Elem pick(Screen s, int i) throws Exception { if (i < 0 || i >= s.elems.size()) throw new Exception("There is no element [" + i + "] on screen."); return s.elems.get(i); }
-    private void tapAt(int x, int y) { Path p = new Path(); p.moveTo(x, y); dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, 60)).build(), null, null); }
-    private void swipe(int x1, int y1, int x2, int y2) { Path p = new Path(); p.moveTo(x1, y1); p.lineTo(x2, y2); dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, 350)).build(), null, null); }
+    private boolean tapAt(int x, int y) { Path p = new Path(); p.moveTo(x, y); return dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, 60)).build(), null, null); }
+    private boolean swipe(int x1, int y1, int x2, int y2) { Path p = new Path(); p.moveTo(x1, y1); p.lineTo(x2, y2); return dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, 350)).build(), null, null); }
 
     // ----- always-visible status + Stop button while a task runs -----
     void showOverlay(String text) {

@@ -66,6 +66,11 @@ public class HandoffTest {
         ok(!HandoffLogic.callerIsGreatSource("com.unfiltered.chat", null, null, false, Arrays.asList(HandoffLogic.GS_CERT, evil.get(0)), true), "every signer must match");
         ok(!HandoffLogic.callerIsGreatSource("com.unfiltered.chat", null, null, false, good, false), "uid mismatch");
 
+        ok(HandoffLogic.callerIsSevz("com.sourceai.sevz", null, null, false, good, true), "Sevz calling package + cert");
+        ok(!HandoffLogic.callerIsSevz("com.sourceai.sevz", null, null, false, evil, true), "Sevz wrong cert");
+        ok(!HandoffLogic.callerIsSevz("com.unfiltered.chat", null, null, false, good, true), "Great Source is not Sevz");
+        ok(HandoffLogic.decide(true, "sevz", true, true).decision == HandoffLogic.Decision.START, "trusted Sevz + allowed -> start");
+        ok(HandoffLogic.decide(false, "sevz", true, true).decision == HandoffLogic.Decision.DRAFT, "untrusted Sevz -> draft");
         HandoffLogic.Verdict v = HandoffLogic.decide(true, "great_source", true, true);
         ok(v.decision == HandoffLogic.Decision.START, "trusted + allowed + start -> START");
         ok(HandoffLogic.decide(true, "great_source", true, false).decision == HandoffLogic.Decision.DRAFT, "toggle off -> draft");
