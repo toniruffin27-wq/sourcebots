@@ -41,6 +41,54 @@ public class BuildLogicTest {
         throwsMsg(() -> BuildLogic.apply(BuildLogic.parse("=== NEWFILE: a/K.java\nString k = \"sk-or-v1-0123456789abcdef0123456789abcdef\";\n=== END\n"), dup), "key or password", "secret refused");
         eq(BuildLogic.refusePath("gradle/wrapper/gradle-wrapper.properties") != null, true, "wrapper refused");
         eq(BuildLogic.refusePath("app/src/main/java/A.java"), null, "normal ok");
+        // ---- v0.8.5: truncated blocks are rejected, not silently accepted
+        throwsMsg(() -> BuildLogic.parse("SUMMARY: x\n=== NEWFILE: app/src/main/java/a/Half.java\nclass Half {\n  void f() {\n"), "no '=== END' marker", "truncated NEWFILE (no END at all)");
+        throwsMsg(() -> BuildLogic.parse("SUMMARY: x\n=== NEWFILE: a/A.java\nclass A {}\n=== NEWFILE: a/B.java\nclass B {}\n=== END\n"), "a/A.java was cut off", "NEWFILE A has no END before the next block");
+        throwsMsg(() -> BuildLogic.parse("=== FILE: a/B.java\n<<<<<<< SEARCH\nq\n=======\nr\n"), "cut off inside a SEARCH/REPLACE", "open SEARCH/REPLACE block");
+        eq(BuildLogic.parse("=== NEWFILE: a/A.java\nclass A {}\n=== END\ntrailing chat\n").edits.get(0).content, "class A {}\n", "content stops at END");
+        eq(BuildLogic.truncation("=== NEWFILE: a/A.java\nclass A {}\n=== END\n"), null, "complete = no truncation");
+        eq(BuildLogic.truncation("=== NEWFILE: a/A.java\nclass A {"), "a/A.java", "truncated path");
+        // ---- v0.8.5: strict check of the AI's edits (format, Java only, no AndroidX, manifest classes)
+        Map<String, String> repo = new HashMap<>();
+        repo.put("gradle.properties", "android.useAndroidX=false\n");
+        repo.put("app/src/main/java/com/x/MainActivity.java", "package com.x;\nclass MainActivity {\n    int a = 1;\n}\n");
+        repo.put("app/src/main/AndroidManifest.xml", "<manifest package=\"com.x\">\n<application android:name=\".App\">\n<activity android:name=\".MainActivity\"/>\n</application>\n</manifest>\n");
+        List<String> all = new ArrayList<>(Arrays.asList("gradle.properties", "app/src/main/java/com/x/MainActivity.java", "app/src/main/java/com/x/App.java", "app/src/main/AndroidManifest.xml"));
+        String okEdit = "=== FILE: app/src/main/java/com/x/MainActivity.java\n<<<<<<< SEARCH\n    int a = 1;\n=======\n    int a = 2;\n>>>>>>> REPLACE\n";
+        eq(BuildLogic.check(BuildLogic.parse(okEdit), repo, all).get("app/src/main/java/com/x/MainActivity.java").contains("int a = 2"), true, "valid edit passes");
+        // missing SEARCH/REPLACE (whole file under FILE) -> rejected with the format hint
+        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: app/src/main/java/com/x/MainActivity.java\npackage com.x;\nclass MainActivity {}\n"), repo, all), "no SEARCH/REPLACE block", "whole file under FILE rejected");
+        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: app/src/main/java/com/x/MainActivity.java\npackage com.x;\n"), repo, all), "NEWFILE", "hint names NEWFILE");
+        // SEARCH that does not match the file
+        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: app/src/main/java/com/x/MainActivity.java\n<<<<<<< SEARCH\nnot in file\n=======\nx\n>>>>>>> REPLACE\n"), repo, all), "doesn't match", "SEARCH must match");
+        // Kotlin, kapt
+        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== NEWFILE: app/src/main/java/com/x/Util.kt\nfun f() {}\n=== END\n"), repo, all), "Kotlin file", ".kt file rejected");
+        repo.put("app/build.gradle", "plugins {\n    id 'com.android.application'\n}\ndependencies {\n}\n");
+        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: app/build.gradle\n<<<<<<< SEARCH\n    id 'com.android.application'\n=======\n    id 'com.android.application'\n    id 'kotlin-android'\n>>>>>>> REPLACE\n"), repo, all), "Kotlin/kapt", "kotlin plugin rejected");
+        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: app/build.gradle\n<<<<<<< SEARCH\ndependencies {\n=======\ndependencies {\n    kapt 'x:y:1'\n>>>>>>> REPLACE\n"), repo, all), "Kotlin/kapt", "kapt rejected");
+        // AndroidX / Material while useAndroidX=false
+        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== NEWFILE: app/src/main/java/com/x/B.java\nimport androidx.appcompat.app.AppCompatActivity;\nclass B {}\n=== END\n"), repo, all), "android.useAndroidX=false", "androidx import rejected");
+        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== NEWFILE: app/src/main/java/com/x/B.java\nimport com.google.android.material.button.MaterialButton;\nclass B {}\n=== END\n"), repo, all), "AndroidX/Material", "material rejected");
+        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: app/build.gradle\n<<<<<<< SEARCH\ndependencies {\n=======\ndependencies {\n    implementation 'androidx.core:core:1.12.0'\n>>>>>>> REPLACE\n"), repo, all), "AndroidX/Material", "androidx dependency rejected");
+        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: gradle.properties\n<<<<<<< SEARCH\nandroid.useAndroidX=false\n=======\nandroid.useAndroidX=true\n>>>>>>> REPLACE\n"), repo, all), "useAndroidX", "turning AndroidX on rejected");
+        // an existing line that already mentions androidx is not "introduced"
+        Map<String, String> old = new HashMap<>(repo); old.put("app/src/main/java/com/x/Old.java", "import androidx.foo.Bar;\nint z = 1;\n");
+        eq(BuildLogic.check(BuildLogic.parse("=== FILE: app/src/main/java/com/x/Old.java\n<<<<<<< SEARCH\nimport androidx.foo.Bar;\nint z = 1;\n=======\nimport androidx.foo.Bar;\nint z = 2;\n>>>>>>> REPLACE\n"), old, all).size(), 1, "pre-existing androidx line allowed");
+        // with AndroidX already on, it is allowed
+        Map<String, String> axOn = new HashMap<>(repo); axOn.put("gradle.properties", "android.useAndroidX=true\n");
+        eq(BuildLogic.check(BuildLogic.parse("=== NEWFILE: app/src/main/java/com/x/B.java\nimport androidx.core.app.X;\nclass B {}\n=== END\n"), axOn, all).size(), 1, "androidx ok when enabled");
+        // manifest classes: missing class caught, supplying it (existing or new file) passes
+        String addSvc = "=== FILE: app/src/main/AndroidManifest.xml\n<<<<<<< SEARCH\n</application>\n=======\n<service android:name=\".PlayService\"/>\n<receiver android:name=\"com.x.BootReceiver\"/>\n</application>\n>>>>>>> REPLACE\n";
+        throwsMsg(() -> BuildLogic.check(BuildLogic.parse(addSvc), repo, all), "declares .PlayService", "manifest class missing");
+        eq(BuildLogic.check(BuildLogic.parse(addSvc + "=== NEWFILE: app/src/main/java/com/x/PlayService.java\npackage com.x;\nclass PlayService {}\n=== END\n=== NEWFILE: app/src/main/java/com/x/BootReceiver.java\npackage com.x;\nclass BootReceiver {}\n=== END\n"), repo, all).size(), 3, "classes supplied as new files pass");
+        all.add("app/src/main/java/com/x/PlayService.java"); all.add("app/src/main/java/com/x/BootReceiver.java");
+        eq(BuildLogic.check(BuildLogic.parse(addSvc), repo, all).size(), 1, "classes already in the repo pass");
+        eq(BuildLogic.check(BuildLogic.parse(addSvc), repo, null).size(), 1, "manifest check skipped when the repo list is unknown");
+        eq(BuildLogic.missingComponents(repo.get("app/src/main/AndroidManifest.xml"), "com.x", Arrays.asList("app/src/main/java/com/x/MainActivity.java")).toString(), "[.App]", "missing Application class found");
+        eq(BuildLogic.missingComponents("<manifest><application><activity android:name=\"androidx.foo.Lib\"/></application></manifest>", "com.x", new ArrayList<String>()).size(), 0, "library classes ignored");
+        // retry prompt carries the exact error
+        eq(BuildLogic.retryPrompt("The AI's change for a/B.java has no SEARCH/REPLACE block.").contains("exactly this error:\nThe AI's change for a/B.java has no SEARCH/REPLACE block."), true, "retry prompt quotes the error");
+        eq(BuildLogic.retryPrompt("The AI's new file a/A.java was cut off: x").contains("smaller"), true, "truncation retry asks for a smaller first version");
         // ---- versions
         String g = "android {\n  defaultConfig {\n    versionCode 21\n    versionName '1.0.5'\n  }\n}\n";
         eq(BuildLogic.versionCode(g), 21, "vc");

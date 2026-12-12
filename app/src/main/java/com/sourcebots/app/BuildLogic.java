@@ -1,10 +1,13 @@
 package com.sourcebots.app;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -60,21 +63,149 @@ final class BuildLogic {
         for (int k = 0; k < starts.size(); k++) {
             int end = k + 1 < starts.size() ? starts.get(k + 1)[0] : t.length();
             String body = t.substring(starts.get(k)[1], end);
-            body = body.replaceAll("(?s)\\n===\\s*END\\s*===?\\s*\\z", "\n").replaceAll("(?s)\\n===\\s*END\\s*\\z", "\n");
             String path = cleanPath(heads.get(k)[1]);
             if ("NEWFILE".equals(heads.get(k)[0])) {
-                Edit e = new Edit(); e.path = path; e.newFile = true;
-                String c = body.startsWith("\n") ? body.substring(1) : body;
-                e.content = c;
+                // v0.8.5: a new file must be closed by its own "=== END" line; a missing one means the reply was cut off or malformed.
+                Matcher em = END_LINE.matcher(body);
+                int endAt = -1;
+                while (em.find()) endAt = em.start();
+                if (endAt < 0) throw new IllegalArgumentException("The AI's new file " + path + " was cut off: it has no '=== END' marker, so it may be half-written. Every '=== NEWFILE:' block must finish with a line '=== END'.");
+                String c = body.substring(0, endAt);
+                if (c.startsWith("\n")) c = c.substring(1);
+                Edit e = new Edit(); e.path = path; e.newFile = true; e.content = c;
                 p.edits.add(e);
             } else {
                 Matcher r = Pattern.compile("(?s)<<<<<<< SEARCH\\n(.*?)\\n?=======\\n(.*?)\\n?>>>>>>> REPLACE").matcher(body);
                 int n = 0;
                 while (r.find()) { Edit e = new Edit(); e.path = path; e.search = r.group(1); e.replace = r.group(2); p.edits.add(e); n++; }
-                if (n == 0) throw new IllegalArgumentException("The AI's change for " + path + " has no SEARCH/REPLACE block.");
+                int opens = count(body, "<<<<<<< SEARCH");
+                if (opens > n) throw new IllegalArgumentException("The AI's change for " + path + " was cut off inside a SEARCH/REPLACE block (a '>>>>>>> REPLACE' line is missing).");
+                if (n == 0) throw new IllegalArgumentException("The AI's change for " + path + " has no SEARCH/REPLACE block. An existing file must be changed with '<<<<<<< SEARCH', '=======' and '>>>>>>> REPLACE' blocks; a whole new file goes under '=== NEWFILE: path' and ends with '=== END'. Never put a whole file under '=== FILE:'.");
             }
         }
         return p;
+    }
+
+    private static final Pattern END_LINE = Pattern.compile("(?m)^===[ \\t]*END[ \\t]*(?:===)?[ \\t]*$");
+    private static final Pattern HEAD = Pattern.compile("(?m)^===\\s*(FILE|NEWFILE):\\s*(\\S+)\\s*$");
+    private static int count(String s, String what) { int n = 0, i = 0; while ((i = s.indexOf(what, i)) >= 0) { n++; i += what.length(); } return n; }
+    private static String norm(String ai) { return ai.replace("\r\n", "\n").replaceAll("(?m)^```[a-zA-Z]*\\s*$", ""); }
+
+    /** v0.8.5: null when the AI's reply is complete; otherwise the path of the last file block that was cut off (new file without '=== END', or a SEARCH/REPLACE block left open). */
+    static String truncation(String ai) {
+        if (ai == null) return null;
+        String t = norm(ai);
+        Matcher m = HEAD.matcher(t);
+        String kind = null, path = null; int bodyAt = 0;
+        while (m.find()) { kind = m.group(1); path = m.group(2); bodyAt = m.end(); }
+        if (kind == null) return null;
+        String body = t.substring(bodyAt);
+        if ("NEWFILE".equals(kind)) return END_LINE.matcher(body).find() ? null : cleanPath(path);
+        return count(body, "<<<<<<< SEARCH") != count(body, ">>>>>>> REPLACE") ? cleanPath(path) : null;
+    }
+
+    /** The reply without its last (cut-off) file block, so the follow-up can resend that file from its header. */
+    static String dropUnfinished(String ai) {
+        if (ai == null) return "";
+        String t = norm(ai);
+        Matcher m = HEAD.matcher(t);
+        int at = -1;
+        while (m.find()) at = m.start();
+        return at < 0 ? t : t.substring(0, at);
+    }
+
+    /** What to ask when a reply was cut off. unfinished = path from truncation(), or null when the cut fell between files. */
+    static String continuePrompt(String unfinished) {
+        return unfinished == null
+                ? "Your last reply stopped before it was finished. Continue with only the remaining files, in the same format (new files end with '=== END'). Do not repeat files you already finished and do not write SUMMARY again. If nothing remains, reply exactly: DONE"
+                : "Your last reply was cut off while writing " + unfinished + ", which was dropped. Resend " + unfinished + " completely from its '=== FILE:' or '=== NEWFILE:' line (a new file must end with '=== END'), then write any files still missing. "
+                + "Do not repeat files you already finished and do not write SUMMARY again. Keep the code compact so every file is complete.";
+    }
+
+    /** The message sent back to the AI when the checker rejected its reply: the exact error plus the format reminder. */
+    static String retryPrompt(String error) {
+        String tail = error != null && error.contains("cut off") ? " Your reply was too long: make the first version smaller (fewer, shorter files) so that every file is complete." : "";
+        return "SourceBots rejected your reply with exactly this error:\n" + error + "\n\nFix it and send the COMPLETE reply again in the exact format: SUMMARY, then '=== FILE: path' with SEARCH/REPLACE blocks for existing files, "
+                + "and '=== NEWFILE: path' ... '=== END' for new files. Java only, no AndroidX, no Material components, no Kotlin or kapt, and every class named in AndroidManifest.xml must exist." + tail;
+    }
+
+    // ---------- v0.8.5 strict check of the AI's edits ----------
+    private static final Pattern KOTLIN = Pattern.compile("(?i)kotlin-android|org\\.jetbrains\\.kotlin|kotlin-kapt|\\bkapt\\b|kotlinOptions|apply\\s+plugin:\\s*['\"]kotlin|\\bkotlin\\(");
+    private static final Pattern ANDROIDX = Pattern.compile("\\bandroidx\\.|com\\.google\\.android\\.material|Theme\\.MaterialComponents|Theme\\.Material3");
+    static boolean androidXEnabled(String gradleProps) { return gradleProps != null && Pattern.compile("(?m)^\\s*android\\.useAndroidX\\s*=\\s*true\\s*$").matcher(gradleProps).find(); }
+
+    /** Lines the edit adds (replace text minus lines already in the search text), or the whole content of a new file. */
+    private static String introduced(Edit e) {
+        if (e.newFile) return e.content == null ? "" : e.content;
+        Set<String> had = new HashSet<>();
+        for (String l : e.search.split("\n", -1)) had.add(l.trim());
+        StringBuilder b = new StringBuilder();
+        for (String l : e.replace.split("\n", -1)) if (!had.contains(l.trim())) b.append(l).append('\n');
+        return b.toString();
+    }
+
+    /**
+     * Checks the AI's plan BEFORE it goes to review or a commit and returns the changed files (same as apply):
+     * every edit must match its file, no Kotlin or kapt, no AndroidX/Material unless android.useAndroidX=true was already on,
+     * and every component named in AndroidManifest.xml must have a class (allPaths = every file in the repo; null skips that check).
+     * Throws IllegalArgumentException with a message that is fed straight back to the AI.
+     */
+    static Map<String, String> check(Plan plan, Map<String, String> orig, Collection<String> allPaths) {
+        Map<String, String> changed = apply(plan, orig);
+        boolean ax = androidXEnabled(orig.get("gradle.properties"));
+        for (Edit e : plan.edits) {
+            String pl = e.path.toLowerCase(Locale.US);
+            if (pl.endsWith(".kt")) throw new IllegalArgumentException("The AI's change adds a Kotlin file (" + e.path + "). This app is Java only; write it as a .java file.");
+            String add = introduced(e);
+            Matcher k = KOTLIN.matcher(add);
+            if (k.find()) throw new IllegalArgumentException("The AI's change for " + e.path + " brings in Kotlin/kapt ('" + k.group() + "'). This app is Java only: no Kotlin plugin, no kapt.");
+            if (!ax) {
+                Matcher x = ANDROIDX.matcher(add);
+                if (x.find()) throw new IllegalArgumentException("The AI's change for " + e.path + " uses AndroidX/Material ('" + x.group() + "') but this app has android.useAndroidX=false. Use plain android.* classes (Activity, android.widget.*, Theme.Material.* from the platform).");
+                if (pl.equals("gradle.properties") && Pattern.compile("(?i)useAndroidX\\s*=\\s*true").matcher(add).find()) throw new IllegalArgumentException("The AI's change turns android.useAndroidX on. It must stay false; use plain android.* classes.");
+            }
+        }
+        if (allPaths != null) {
+            Map<String, String> merged = new LinkedHashMap<>(orig);
+            merged.putAll(changed);
+            String mp = null;
+            for (String k : changed.keySet()) if (k.endsWith("AndroidManifest.xml")) { mp = k; break; }
+            if (mp != null) {
+                Set<String> after = new HashSet<>(allPaths); after.addAll(changed.keySet());
+                Set<String> before = new HashSet<>(allPaths);
+                String pkg = manifestPackage(merged, mp);
+                Set<String> now = missingComponents(merged.get(mp), pkg, after);
+                Set<String> was = orig.get(mp) == null ? new HashSet<String>() : missingComponents(orig.get(mp), pkg, before);
+                now.removeAll(was);
+                if (!now.isEmpty()) throw new IllegalArgumentException("AndroidManifest.xml declares " + now.iterator().next() + (now.size() > 1 ? " (and " + (now.size() - 1) + " more)" : "") + " but no such class exists. Add it with '=== NEWFILE: path/Class.java' ... '=== END', or remove it from the manifest.");
+            }
+        }
+        return changed;
+    }
+
+    private static String manifestPackage(Map<String, String> files, String manifestPath) {
+        Matcher m = Pattern.compile("<manifest[^>]*\\spackage\\s*=\\s*\"([^\"]+)\"").matcher(files.get(manifestPath));
+        if (m.find()) return m.group(1);
+        String g = files.get("app/build.gradle");
+        if (g != null) { Matcher n = Pattern.compile("(?:namespace|applicationId)\\s*=?\\s*['\"]([^'\"]+)['\"]").matcher(g); if (n.find()) return n.group(1); }
+        return null;
+    }
+
+    /** Component class names in the manifest (activity, service, receiver, provider, application) that have no .java file. Library classes are ignored. */
+    static Set<String> missingComponents(String manifest, String pkg, Collection<String> paths) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        Matcher m = Pattern.compile("<(application|activity|activity-alias|service|receiver|provider)\\b[^>]*?android:name\\s*=\\s*\"([^\"]+)\"").matcher(manifest == null ? "" : manifest);
+        while (m.find()) {
+            String name = m.group(2);
+            boolean rel = name.startsWith(".") || !name.contains(".");
+            String fq = rel ? name.replaceFirst("^\\.", "") : name;
+            if (!rel && (pkg == null || !name.startsWith(pkg + "."))) continue;   // a library's class, not ours to check
+            String need = "/" + fq.replace('.', '/') + ".java";
+            boolean found = false;
+            for (String q : paths) if (("/" + q).endsWith(need) || ("/" + q).endsWith(need.replace(".java", ".kt"))) { found = true; break; }
+            if (!found) out.add(name);
+        }
+        return out;
     }
 
     static String cleanPath(String s) { s = s.trim().replace('\\', '/'); while (s.startsWith("./") || s.startsWith("/")) s = s.substring(s.startsWith("./") ? 2 : 1); return s; }
@@ -106,7 +237,7 @@ final class BuildLogic {
                 out.put(e.path, e.content);
                 continue;
             }
-            if (cur == null) throw new IllegalArgumentException("The AI tried to edit " + e.path + ", which doesn't exist (or wasn't read).");
+            if (cur == null) throw new IllegalArgumentException("The AI tried to edit " + e.path + ", which doesn't exist (or wasn't read). To make a new file use '=== NEWFILE: path' ... '=== END'.");
             if (hasSecret(e.replace)) throw new IllegalArgumentException("The AI's change looks like it contains a key or password. Refused.");
             int at = cur.indexOf(e.search);
             if (e.search.isEmpty() || at < 0) throw new IllegalArgumentException("The AI's change for " + e.path + " doesn't match the current file. Nothing was changed; try again.");
@@ -192,6 +323,13 @@ final class BuildLogic {
             for (String id : ids) if (isFreeId(id) && refuseModel(id, false) == null && id.toLowerCase(Locale.US).contains(want)) return id;
         for (String id : ids) if (isFreeId(id) && refuseModel(id, false) == null) return id;
         return null;
+    }
+    /** Order of preference for a free model (lower = better). */
+    static int rank(String id, boolean forCode) {
+        String l = id == null ? "" : id.toLowerCase(Locale.US);
+        String[] want = forCode ? PREFER_CODE : PREFER_CHAT;
+        for (int i = 0; i < want.length; i++) if (l.contains(want[i])) return i;
+        return want.length;
     }
     /** Cloud answers that should fall back to the on-device brain: rate limit, no credit, server trouble. */
     static boolean shouldFallBack(int httpCode) { return httpCode == 429 || httpCode == 402 || httpCode == 408 || httpCode >= 500; }

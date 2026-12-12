@@ -21,6 +21,13 @@ public class ParserTest {
         String[] email = Actions.fields(lines.get(2), 7);
         eq(email[1], "a@b.com", "to");
         eq(email[3], "Hello there", "body");
+        // v0.8.5: an ACTION glued onto the end of a sentence still becomes a card; prose that only mentions ACTION does not
+        List<String> g = Actions.lines("Sure, building your music app now. ACTION: APP_CREATE | Free Music | plays free songs\nAll done.ACTION: APP_CREATE | Two | second app\nI will use ACTION: BUY lines later.\nACTION: APP_BUILD | Sevz");
+        eq(g.size(), 3, "glued count");
+        eq(Actions.fields(g.get(0), 3)[0], "APP_CREATE", "glued type"); eq(Actions.fields(g.get(0), 3)[1], "Free Music", "glued name"); eq(Actions.fields(g.get(0), 3)[2], "plays free songs", "glued what");
+        eq(Actions.fields(g.get(1), 3)[1], "Two", "glued no space");
+        eq(g.get(2), "APP_BUILD | Sevz", "plain line still works");
+        eq(Actions.lines("Use ACTION: lines to propose things.").size(), 0, "plain prose ignored");
         System.out.println("parser PASS " + lines);
     }
 }

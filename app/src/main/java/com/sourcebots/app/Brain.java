@@ -116,15 +116,13 @@ final class Brain {
         if (why != null) throw new Exception(why);
         if (key == null || key.isEmpty()) return local(msgs, "no cloud key saved");
         String base = p.getString("baseUrl", DEFAULT_BASE).trim().replaceAll("/+$", "");
-        int code; String text;
-        try {
-            HttpURLConnection c = (HttpURLConnection) new URL(base + "/chat/completions").openConnection();
-            c.setConnectTimeout(15000); c.setReadTimeout(90000); c.setRequestMethod("POST"); c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("Authorization", "Bearer " + key); c.setRequestProperty("X-Title", "SourceBots");
-            try (OutputStream o = c.getOutputStream()) { o.write(new JSONObject().put("model", model).put("messages", msgs).put("max_tokens", 300).toString().getBytes(StandardCharsets.UTF_8)); }
-            code = c.getResponseCode(); text = read(code >= 400 ? c.getErrorStream() : c.getInputStream()); c.disconnect();
-        } catch (java.io.IOException e) { return local(msgs, "offline"); }
-        if (BuildLogic.shouldFallBack(code)) return local(msgs, "free model rate-limited");
+        // v0.8.5: a busy (429/5xx) free model moves on to the next free model; the tablet brain only answers when all of them fail
+        final String keyF = key, urlF = base + "/chat/completions"; final JSONArray msgsF = msgs;
+        ModelCycle.Outcome o = ModelCycle.run(ModelCycle.order(model, FreeModels.pool(p), false, java.util.Collections.<String>emptySet()),
+                mm -> AiHttp.checked(AiHttp.post(urlF, keyF, new JSONObject().put("model", mm).put("messages", msgsF).put("max_tokens", 300), 90000)));
+        if (o.unreachable) return local(msgs, "offline");
+        if (o.exhausted) return local(msgs, "all " + o.tried.size() + " free models busy or rate-limited");
+        int code = o.reply.code; String text = o.reply.text; model = o.model;
         if (code >= 400) throw new Exception("The brain answered with an error (HTTP " + code + ").");
         JSONArray ch = new JSONObject(text).optJSONArray("choices");
         String out = ch == null || ch.length() == 0 || ch.getJSONObject(0).optJSONObject("message") == null ? "" : ch.getJSONObject(0).getJSONObject("message").optString("content", "");
@@ -158,24 +156,15 @@ final class Brain {
         }
         if (tabletOnly) return local(msgs, "tablet only");
         if (key == null || key.isEmpty()) return local(msgs, "no cloud key saved");
-        JSONObject body = new JSONObject().put("model", model).put("messages", msgs);
-        int code; String text;
-        try {
-            HttpURLConnection c = (HttpURLConnection) new URL(base + "/chat/completions").openConnection();
-            c.setConnectTimeout(20000);
-            c.setReadTimeout(120000);
-            c.setRequestMethod("POST");
-            c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/json");
-            c.setRequestProperty("Authorization", "Bearer " + key);
-            c.setRequestProperty("X-Title", "SourceBots");
-            try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
-            code = c.getResponseCode();
-            text = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
-            c.disconnect();
-        } catch (java.io.IOException e) { return local(msgs, "offline or cloud unreachable"); }
+        // v0.8.5: HTTP 429 (rate limit) or 5xx on one free model -> try the next free model (skipping the one that failed) before the tablet brain
+        final String keyF = key, urlF = base + "/chat/completions"; final JSONArray msgsF = msgs;
+        ModelCycle.Outcome o = ModelCycle.run(ModelCycle.order(model, FreeModels.pool(p), false, java.util.Collections.<String>emptySet()),
+                mm -> AiHttp.checked(AiHttp.post(urlF, keyF, new JSONObject().put("model", mm).put("messages", msgsF), 120000)));
+        if (o.unreachable) return local(msgs, "offline or cloud unreachable");
+        if (o.exhausted) return local(msgs, "all " + o.tried.size() + " free models busy or rate-limited (" + o.notes.get(o.notes.size() - 1) + ")");
+        int code = o.reply.code; String text = o.reply.text; model = o.model;
         if (code == 401 || code == 403) throw new Exception("The brain refused the key (HTTP " + code + "). Check the key in Settings.");
-        if (BuildLogic.shouldFallBack(code)) return local(msgs, code == 429 ? "free model rate-limited" : "cloud error " + code);
+        if (BuildLogic.shouldFallBack(code)) return local(msgs, "cloud error " + code);
         if (code >= 400) throw new Exception("The brain answered with an error (HTTP " + code + "): " + snip(text));
         JSONObject r = new JSONObject(text);
         JSONArray ch = r.optJSONArray("choices");

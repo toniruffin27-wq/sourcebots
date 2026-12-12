@@ -5,12 +5,12 @@ import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * v0.6 AI for code edits: an OpenRouter key Kate types (Keystore, separate from the bots' brain key) and a model she
@@ -29,7 +29,7 @@ final class CodeAi {
     static volatile String lastBrain = "";
 
     static final String RULES =
-            "You are the coding helper inside SourceBots, changing an Android app (Java, Gradle, no AndroidX) for its owner. "
+            "You are the coding helper inside SourceBots, changing an Android app (Java, Gradle, no AndroidX, no Kotlin) for its owner. "
             + "Make the smallest correct change for what she asks. Never add keys, passwords or tokens. Never change signing, keystores, the Gradle wrapper or .github workflows. "
             + "Do not change versionCode or versionName; SourceBots bumps them. Keep the app's look and features unless she asks otherwise. "
             + "Never mention or use any AI model, vendor or product by name in the app's text unless she asks for it. If something can't be done safely, say so in SUMMARY and make no edits.";
@@ -44,57 +44,93 @@ final class CodeAi {
             + "=== FILE: path/of/existing/File.java\n<<<<<<< SEARCH\n<exact lines copied from the current file, enough to be unique>\n=======\n<new lines>\n>>>>>>> REPLACE\n"
             + "(repeat SEARCH/REPLACE blocks as needed; repeat === FILE: for other files)\n"
             + "=== NEWFILE: path/of/New.java\n<full content of a new file>\n=== END\n"
-            + "SEARCH text must match the current file exactly, character for character.";
+            + "SEARCH text must match the current file exactly, character for character. "
+            + "An existing file is ONLY changed with SEARCH/REPLACE blocks; never paste a whole existing file under === FILE:. "
+            + "EVERY === NEWFILE: block must finish with its own line === END. "
+            + "Keep a first version compact and complete: a few small files, each one finished, rather than many half-written ones. "
+            + "Java only: no Kotlin, no kapt, no AndroidX, no Material components (android.useAndroidX is false). "
+            + "Every activity, service, receiver or application class named in AndroidManifest.xml must exist as a .java file.";
+
+    /** Output-token caps tried in turn: higher first, lower if a model refuses the cap. */
+    static final int[] LADDER = {24000, 16000, 8000};
 
     static String pickFiles(SharedPreferences p, String appLabel, List<String> paths, String request) throws Exception {
         StringBuilder b = new StringBuilder("App: ").append(appLabel).append("\n\nFiles:\n");
         for (String s : paths) b.append(s).append('\n');
         b.append("\nHer request:\n").append(request);
-        return chat(p, RULES + PICK, b.toString());
+        return chat(p, LocalLlm.msgs(RULES + PICK, b.toString()), new int[]{2000}, Collections.<String>emptySet()).text;
     }
 
     static String edits(SharedPreferences p, String appLabel, Map<String, String> files, String request) throws Exception {
+        return edits(p, appLabel, files, null, request);
+    }
+
+    /**
+     * v0.8.5: writes the edits, finishes a cut-off reply with follow-up passes, runs BuildLogic.check on it (format, Java/no AndroidX,
+     * manifest classes) and on a rejection asks again (up to 3 tries, moving to another free model) with the exact error.
+     * allPaths = every file in the repo (for the manifest check); may be null.
+     */
+    static String edits(final SharedPreferences p, String appLabel, final Map<String, String> files, final Collection<String> allPaths, String request) throws Exception {
         StringBuilder b = new StringBuilder("App: ").append(appLabel).append("\n\nHer request:\n").append(request).append("\n\nCurrent files:\n");
         for (Map.Entry<String, String> f : files.entrySet()) b.append("\n----- ").append(f.getKey()).append(" -----\n").append(f.getValue()).append('\n');
         if (b.length() > MAX_CHARS) throw new Exception("Those files are too big to send in one go. Describe the change more narrowly (for example which screen).");
-        return chat(p, RULES + EDIT, b.toString());
+        final String system = RULES + EDIT, user = b.toString();
+        final Set<String> avoid = new HashSet<>();
+        final String[] lastModel = {""};
+        return ModelCycle.refine((prev, feedback, attempt) -> {
+            if (!lastModel[0].isEmpty() && attempt > 1) avoid.add(lastModel[0]);   // the next try goes to a different free model when one is available
+            final JSONArray m = LocalLlm.msgs(system, user);
+            if (feedback != null) {
+                if (prev != null && prev.length() <= 80_000) m.put(new JSONObject().put("role", "assistant").put("content", prev));
+                m.put(new JSONObject().put("role", "user").put("content", feedback));
+            }
+            ModelCycle.Answer first = chat(p, m, LADDER, avoid);
+            lastModel[0] = first.model;
+            return ModelCycle.finishReply(first, (kept, prompt) -> {
+                JSONArray m2 = new JSONArray();
+                for (int i = 0; i < m.length(); i++) m2.put(m.get(i));
+                m2.put(new JSONObject().put("role", "assistant").put("content", kept.isEmpty() ? "(nothing yet)" : kept));
+                m2.put(new JSONObject().put("role", "user").put("content", prompt));
+                return chat(p, m2, LADDER, avoid);
+            }, ModelCycle.CONTINUE_PASSES);
+        }, reply -> BuildLogic.check(BuildLogic.parse(reply), files, allPaths), ModelCycle.ATTEMPTS);
     }
 
-    static String chat(SharedPreferences p, String system, String user) throws Exception {
-        String key = KeyBox.getSecret(p, S_KEY);
+    /** One question to the AI. Tries the chosen free model, then other free models on a rate limit (429) or server trouble; the tablet brain only when all fail. */
+    static ModelCycle.Answer chat(SharedPreferences p, final JSONArray msgs, final int[] ladder, Set<String> avoid) throws Exception {
+        final String key = KeyBox.getSecret(p, S_KEY);
         String model = FreeModels.resolve(p, model(p), true);
         String why = BuildLogic.refuseModel(model, allowPaid(p));
         if (why != null) throw new Exception(why + " Change it in Settings \u2192 GitHub & Play Store.");
-        if ("tablet".equals(Brain.mode(p))) return local(system, user, "tablet only (Settings)");
-        if (key == null || key.isEmpty()) return local(system, user, "no OpenRouter key saved");
-        JSONObject body = new JSONObject().put("model", model).put("temperature", 0.2).put("max_tokens", 16000)
-                .put("messages", LocalLlm.msgs(system, user));
-        int code; String text;
-        try {
-            HttpURLConnection c = (HttpURLConnection) new URL(BASE + "/chat/completions").openConnection();
-            c.setConnectTimeout(20000); c.setReadTimeout(300000);
-            c.setRequestMethod("POST"); c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/json");
-            c.setRequestProperty("Authorization", "Bearer " + key);
-            c.setRequestProperty("X-Title", "SourceBots");
-            try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
-            code = c.getResponseCode();
-            text = GitHub.read(code >= 400 ? c.getErrorStream() : c.getInputStream());
-            c.disconnect();
-        } catch (java.io.IOException e) { return local(system, user, "cloud unreachable"); }
-        if (code == 401 || code == 403) throw new Exception("The AI refused the key (HTTP " + code + "). Check it in Settings \u2192 GitHub & Play Store.");
-        if (BuildLogic.shouldFallBack(code)) return local(system, user, code == 429 ? "free model rate-limited" : "cloud error " + code);
-        if (code >= 400) throw new Exception("The AI answered with an error (HTTP " + code + ").");
-        JSONArray ch = new JSONObject(text).optJSONArray("choices");
-        JSONObject m = ch == null || ch.length() == 0 ? null : ch.getJSONObject(0).optJSONObject("message");
-        String out = m == null ? "" : m.optString("content", "");
-        if (out.trim().isEmpty()) return local(system, user, "cloud sent an empty answer");
-        lastBrain = (BuildLogic.isFreeId(model) ? "Free cloud model " : "Paid cloud model ") + model;
-        return out;
+        if ("tablet".equals(Brain.mode(p))) return local(msgs, "tablet only (Settings)");
+        if (key == null || key.isEmpty()) return local(msgs, "no OpenRouter key saved");
+        List<String> order = ModelCycle.order(model, FreeModels.pool(p), true, avoid);
+        ModelCycle.Outcome o = ModelCycle.run(order, m -> ask(key, m, msgs, ladder));
+        if (o.unreachable) return local(msgs, "cloud unreachable");
+        if (o.exhausted) return local(msgs, "all " + o.tried.size() + " free models busy or rate-limited");
+        ModelCycle.Reply r = o.reply;
+        if (r.code == 401 || r.code == 403) throw new Exception("The AI refused the key (HTTP " + r.code + "). Check it in Settings \u2192 GitHub & Play Store.");
+        if (r.code >= 400) throw new Exception("The AI answered with an error (HTTP " + r.code + ").");
+        lastBrain = (BuildLogic.isFreeId(o.model) ? "Free cloud model " : "Paid cloud model ") + o.model + (o.tried.size() > 1 ? " (after " + (o.tried.size() - 1) + " busy)" : "");
+        return new ModelCycle.Answer(AiHttp.content(r.text), AiHttp.finish(r.text), o.model);
     }
 
-    private static String local(String system, String user, String reason) throws Exception {
+    private static ModelCycle.Reply ask(String key, String model, JSONArray msgs, int[] ladder) throws Exception {
+        ModelCycle.Reply r = null;
+        for (int i = 0; i < ladder.length; i++) {
+            r = AiHttp.post(BASE + "/chat/completions", key, new JSONObject().put("model", model).put("temperature", 0.2).put("max_tokens", ladder[i]).put("messages", msgs), 300000);
+            if (r.code == 400 && i + 1 < ladder.length && ModelCycle.tokenLimitError(r.text)) continue;   // this model caps lower: ask again with a smaller cap
+            break;
+        }
+        return AiHttp.checked(r);
+    }
+
+    /** The on-device brain has a small context: system + first question + the last message only. */
+    private static ModelCycle.Answer local(JSONArray msgs, String reason) throws Exception {
+        JSONArray small = new JSONArray();
+        small.put(msgs.get(0)); if (msgs.length() > 1) small.put(msgs.get(1));
+        if (msgs.length() > 2) small.put(msgs.get(msgs.length() - 1));
         lastBrain = LocalLlm.LABEL + " \u2014 " + reason;
-        return LocalLlm.chat(LocalLlm.msgs(system, user), 4096);
+        return new ModelCycle.Answer(LocalLlm.chat(small, 4096), "", "local");
     }
 }

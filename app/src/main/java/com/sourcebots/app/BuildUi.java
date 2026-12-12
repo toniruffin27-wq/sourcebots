@@ -338,8 +338,8 @@ final class BuildUi {
                 }
                 if (extra != null) for (Map.Entry<String, String> e : extra.entrySet()) if (!files.containsKey(e.getKey())) { String t = GitHub.file(prefs, r.repo, e.getKey(), head); if (t != null) files.put(e.getKey(), t); }
                 say(st, "The AI is writing the change (reading " + files.size() + " files; this can take a minute or two)\u2026");
-                BuildLogic.Plan plan = BuildLogic.parse(CodeAi.edits(prefs, r.label, files, request));
-                Map<String, String> changed = BuildLogic.apply(plan, files);
+                BuildLogic.Plan plan = BuildLogic.parse(CodeAi.edits(prefs, r.label, files, paths, request));
+                Map<String, String> changed = BuildLogic.check(plan, files, paths);
                 if (extra != null) changed.putAll(extra);
                 if (changed.isEmpty()) { final String sum = plan.summary; a.ui.post(() -> { a.closeDialogs(); a.notDone("The AI made no edits." + (sum.isEmpty() ? "" : "\n\n" + sum)); }); return; }
                 if (BuildLogic.mentionsGrok(String.join("\n", changed.values()))) throw new Exception("The AI's change mentions a blocked vendor. Nothing was changed; try again.");

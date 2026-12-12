@@ -10,10 +10,22 @@ import java.util.regex.Pattern;
 final class Actions {
     private Actions() {}
 
+    private static final Pattern LINE = Pattern.compile("(?i)^\\s*(?:[-*\\u2022]\\s*)?\\**ACTION\\**\\s*:\\s*(.+?)\\s*$");
+    /** v0.8.5: an ACTION glued onto the end of a sentence ("Sure, building it now.ACTION: APP_CREATE | name | what"). Needs a known type and a ' | ' field, or the bare type, so prose that merely mentions ACTION is left alone. */
+    private static final Pattern GLUED = Pattern.compile("(?<![A-Za-z0-9])\\**ACTION\\**\\s*:\\s*([A-Z][A-Z_]{2,})\\b(.*)$");
+
     static List<String> lines(String text) {
         List<String> out = new ArrayList<>();
-        Matcher m = Pattern.compile("(?im)^\\s*(?:[-*\\u2022]\\s*)?\\**ACTION\\**\\s*:\\s*(.+?)\\s*$").matcher(text);
-        while (m.find() && out.size() < 12) out.add(m.group(1).replaceAll("\\*+$", "").trim());
+        for (String line : text.split("\\r?\\n")) {
+            if (out.size() >= 12) break;
+            Matcher m = LINE.matcher(line);
+            if (m.find()) { out.add(m.group(1).replaceAll("\\*+$", "").trim()); continue; }
+            Matcher g = GLUED.matcher(line);
+            if (g.find() && title(g.group(1)) != null) {
+                String rest = g.group(2).replaceAll("\\*+$", "").trim();
+                if (rest.isEmpty() || rest.startsWith("|")) out.add((g.group(1) + (rest.isEmpty() ? "" : " " + rest)).trim());
+            }
+        }
         return out;
     }
 

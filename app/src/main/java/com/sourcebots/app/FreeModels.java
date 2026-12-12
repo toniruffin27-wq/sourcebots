@@ -39,11 +39,17 @@ final class FreeModels {
         return out;
     }
 
+    /** v0.8.5: the cached free list (refreshed daily), used to cycle to another free model when one is rate-limited. May be empty offline. */
+    static List<String> pool(SharedPreferences p) {
+        List<String> ids = cached(p);
+        if (ids.isEmpty() || System.currentTimeMillis() - p.getLong("freeModelsAt", 0) > 86_400_000L) { try { ids = fetch(p); } catch (Exception ignored) {} }
+        return ids;
+    }
+
     /** The model to use: Kate's pick, else the best free one from the (refreshed daily) list. */
     static String resolve(SharedPreferences p, String saved, boolean forCode) {
         if (saved != null && !saved.trim().isEmpty() && !"openrouter/auto".equals(saved.trim())) return saved.trim();   // v0.5 default counts as blank
-        List<String> ids = cached(p);
-        if (ids.isEmpty() || System.currentTimeMillis() - p.getLong("freeModelsAt", 0) > 86_400_000L) { try { ids = fetch(p); } catch (Exception ignored) {} }
+        List<String> ids = pool(p);
         String best = BuildLogic.pickFree(ids, forCode);
         return best == null ? FALLBACK : best;
     }
