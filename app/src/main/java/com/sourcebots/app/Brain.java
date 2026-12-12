@@ -29,13 +29,14 @@ final class Brain {
             + "Never claim you already sent, posted, bought or deleted something until the app says it is done. If a connection is missing, still write the ACTION line so she can set one up. "
             + "Never ask for, accept or repeat passwords, PINs, card numbers or one-time codes. "
             + "If you don't know something, say so plainly; never make up facts, numbers or account details. "
-            + "When you suggest to-dos, put each one on its own line starting with 'TASK: '.";
+            + "When you suggest to-dos, put each one on its own line starting with 'TASK: '. "
+            + BuildPolicy.DIRECTIVE + " For an app or code request, write the code or propose APP_CREATE / APP_CHANGE with the whole spec right away.";
 
     /** v0.6 tools every bot can propose. Each one opens its own screen, and anything that changes code, builds, installs, uploads or runs waits for the owner's confirm there. */
     static final String TOOLS =
             "\n\nApp tools (Great Source AI, Sevz, SourceBots or an app made in SourceBots, built on the owner's private GitHub):\n"
             + "ACTION: APP_CHANGE | app name | the change in plain words   (AI proposes edits; owner reviews the diff, confirms; GitHub builds; owner taps Install)\n"
-            + "ACTION: APP_CREATE | new app name | what it should do\n"
+            + "ACTION: APP_CREATE | new app name | what it should do   (the whole spec on this one line; separate points with ';')\n"
             + "ACTION: APP_BUILD | app name   (build the current code again)\n"
             + "ACTION: APP_INSTALL | app name   (newest build, checked, then Install)\n"
             + "ACTION: APP_REVERT | app name   (undo the last SourceBots change)\n"

@@ -321,6 +321,8 @@ final class BuildUi {
 
     /** extra = files to add to the same commit (new app naming); may be null. */
     private void propose(final BuildLogic.Repo r, final String request, final Map<String, String> extra) {
+        final String block = BuildPolicy.screen(request);   // v0.8.7: only minors and explicit sexual content are refused
+        if (block != null) { a.notDone(block); return; }
         final TextView st = busy("Working on " + r.label, "Reading the repo\u2026");
         a.bg.execute(() -> {
             try {
@@ -331,8 +333,14 @@ final class BuildUi {
                 BuildLogic.Plan pick = BuildLogic.parse(CodeAi.pickFiles(prefs, r.label, paths, request));
                 Map<String, String> files = new LinkedHashMap<>();
                 for (String f : pick.files) {
-                    if (files.size() >= 8) break;
+                    if (files.size() >= CodeAi.MAX_FILES) break;
                     if (!sizes.containsKey(f) || sizes.get(f) > 400_000) continue;
+                    String txt = GitHub.file(prefs, r.repo, f, head);
+                    if (txt != null) files.put(f, txt);
+                }
+                // v0.8.7: the build setup always comes along, so the AI can turn on Kotlin, Compose or AndroidX in the same reply
+                for (String f : new String[]{"build.gradle", "build.gradle.kts", "app/build.gradle", "app/build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradle.properties", "gradle/libs.versions.toml", "app/src/main/AndroidManifest.xml"}) {
+                    if (files.containsKey(f) || !sizes.containsKey(f) || sizes.get(f) > 400_000) continue;
                     String txt = GitHub.file(prefs, r.repo, f, head);
                     if (txt != null) files.put(f, txt);
                 }
@@ -548,6 +556,7 @@ final class BuildUi {
             List<String> have = new ArrayList<>(); for (BuildLogic.Repo r : repos()) have.add(r.repo);
             String why = BuildLogic.refuseAppName(n, have);
             if (why == null && w.length() < 8) why = "Describe what the app should do.";
+            if (why == null) why = BuildPolicy.screen(n + "\n" + w);   // v0.8.7: only minors and explicit sexual content are refused
             if (why != null) { a.notDone(why); return; }
             final String slug = BuildLogic.slug(n), pkg = BuildLogic.packageFor(n), repo = BuildLogic.OWNER + "/" + slug;
             confirm("Create " + n + "?", "New private repo: " + repo + "\nApp id: " + pkg + "\n\nYour GitHub token is saved once as the repo secret SETUP_TOKEN so the first build can store the app's new signing key; the build removes it right after.", "Create", () -> create(n, w, slug, pkg, repo));

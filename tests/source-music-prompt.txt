@@ -1,0 +1,29 @@
+Build this call it Source music :Prompt for your AI coder:
+
+Build a native Android (Kotlin, Jetpack Compose) and iOS (Swift, SwiftUI) app called Source Music that uses the 7digital API (catalog, locker, purchase, subscription streaming) as its sole content backend.
+
+Core flows
+1. Auth – OAuth 2.0 (Authorization Code + PKCE) against 7digital’s identity server. Store refresh tokens securely (EncryptedSharedPreferences / Keychain). Handle token refresh silently.
+2. Catalog search – Query /search with type track,release,artist. Debounce 300 ms, paginate 50 results, show cover art (200×200 → 600×600), explicit badge, duration, price tier.
+3. Streaming – Use 7digital’s HLS/AAC 320 kbps preview (30 s) for unauthenticated users; full-track HLS for subscribers via /track/stream + user entitlement check. Implement ExoPlayer (Android) / AVPlayer (iOS) with gapless playback, crossfade (5 s), and offline license caching.
+4. Offline / “Download” – For subscription tier: request /track/manifest (Widevine/PlayReady DRM), persist encrypted segments to app-private storage, renew licenses every 30 days via background WorkManager / BGAppRefreshTask. No DRM-free file export.
+5. Locker / Purchases – /user/purchases and /user/locker endpoints; stream or download owned tracks (DRM-free MP3/FLAC where 7digital delivers them).
+6. Metadata & Images – Cache artist bios, release reviews, and 600×600/1200×1200 artwork in Room / CoreData + Coil / Kingfisher.
+7. Entitlement gate – Every playback/download checks /user/subscription status; gracefully degrade to 30 s preview when lapsed.
+8. UI – Dark-first, peach-sky accent (#FFE5D4), bottom nav: Search | Library | Radio | Profile. No references to YouTube, Spotify, Apple Music, Tidal, etc.
+
+Non-functional
+• Min SDK 24 / iOS 16.  
+• 100 % Kotlin / Swift (no cross-platform framework).  
+• ProGuard/R8 + android:allowBackup="false"; iOS NSFileProtectionComplete.  
+• Automated UI tests (Compose Test / XCUITest) for search → play → offline round-trip.  
+• CI: GitHub Actions → internal Play Console / TestFlight.  
+• Legal: Bundle 7digital EULA + your Privacy Policy; no “download MP3” language—use “Save for Offline.”
+
+Deliverables
+• Two repo folders: source-music-android/, source-music-ios/.  
+• README.md with 7digital sandbox keys setup, build commands, and release signing steps (Kate signs locally).  
+• ARCHITECTURE.md mapping each screen to 7digital endpoints.  
+• No third-party ad SDKs, no analytics beyond crash reporting (Firebase Crashlytics / Sentry).  
+
+Reality check: 7digital is a B2B wholesale platform. You need a signed contract, minimum monthly commits, and your own PCI-DSS compliant payment flow for à la carte purchases. The sandbox is free; production is not. If you don’t have the commercial agreement yet, build against the sandbox first and treat the contract as a blocking dependency for launch.

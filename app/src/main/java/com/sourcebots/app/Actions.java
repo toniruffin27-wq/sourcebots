@@ -31,7 +31,9 @@ final class Actions {
 
     /** f[0] is the upper-case type; missing fields come back as "". */
     static String[] fields(String line, int n) {
-        String[] raw = line.split("\\s*\\|\\s*");
+        String t0 = line.split("\\s*\\|\\s*", 2)[0].trim().toUpperCase(Locale.US).replace(' ', '_');
+        int whole = "APP_CHANGE".equals(t0) || "APP_CREATE".equals(t0) ? 3 : "TERMUX".equals(t0) || "HANDS".equals(t0) ? 2 : 0;   // v0.8.7: the last field keeps any '|'
+        String[] raw = whole > 0 ? line.split("\\s*\\|\\s*", whole) : line.split("\\s*\\|\\s*");
         String[] f = new String[Math.max(n, raw.length)];
         for (int i = 0; i < f.length; i++) f[i] = i < raw.length ? raw[i].trim() : "";
         f[0] = f[0].toUpperCase(Locale.US).replace(' ', '_');

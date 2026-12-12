@@ -126,13 +126,22 @@ final class BuildLogic {
     static String retryPrompt(String error) {
         String tail = error != null && error.contains("cut off") ? " Your reply was too long: make the first version smaller (fewer, shorter files) so that every file is complete." : "";
         return "SourceBots rejected your reply with exactly this error:\n" + error + "\n\nFix it and send the COMPLETE reply again in the exact format: SUMMARY, then '=== FILE: path' with SEARCH/REPLACE blocks for existing files, "
-                + "and '=== NEWFILE: path' ... '=== END' for new files. Java only, no AndroidX, no Material components, no Kotlin or kapt, and every class named in AndroidManifest.xml must exist." + tail;
+                + "and '=== NEWFILE: path' ... '=== END' for new files. Java, Kotlin, Jetpack Compose, AndroidX, Swift and any other files are fine; if you add Kotlin or AndroidX, enable them in the Gradle files in the same reply, and every class named in AndroidManifest.xml must exist." + tail;
     }
 
-    // ---------- v0.8.5 strict check of the AI's edits ----------
-    private static final Pattern KOTLIN = Pattern.compile("(?i)kotlin-android|org\\.jetbrains\\.kotlin|kotlin-kapt|\\bkapt\\b|kotlinOptions|apply\\s+plugin:\\s*['\"]kotlin|\\bkotlin\\(");
+    // ---------- v0.8.5 check of the AI's edits; v0.8.7: Kotlin, Compose, AndroidX, Swift and multi-platform projects are allowed ----------
+    private static final Pattern KOTLIN_ON = Pattern.compile("(?i)org\\.jetbrains\\.kotlin|kotlin-android|kotlin-multiplatform|\\bkotlin\\s*\\(\\s*\"(?:android|multiplatform)\"|libs\\.plugins\\.kotlin|id\\s*\\(?\\s*['\"]kotlin|apply\\s+plugin:\\s*['\"]kotlin");
     private static final Pattern ANDROIDX = Pattern.compile("\\bandroidx\\.|com\\.google\\.android\\.material|Theme\\.MaterialComponents|Theme\\.Material3");
     static boolean androidXEnabled(String gradleProps) { return gradleProps != null && Pattern.compile("(?m)^\\s*android\\.useAndroidX\\s*=\\s*true\\s*$").matcher(gradleProps).find(); }
+
+    /** Gradle build files of the Android project in this map (root and app module, Groovy or Kotlin DSL, version catalog). */
+    private static boolean androidBuildFile(String path) {
+        String p = path.toLowerCase(Locale.US);
+        return p.equals("build.gradle") || p.equals("build.gradle.kts") || p.equals("app/build.gradle") || p.equals("app/build.gradle.kts")
+                || p.equals("settings.gradle") || p.equals("settings.gradle.kts") || p.equals("gradle/libs.versions.toml");
+    }
+    /** Android .kt sources only (an iOS or web folder never needs the Android Kotlin plugin). */
+    private static boolean androidKotlin(String path) { String p = path.toLowerCase(Locale.US); return p.endsWith(".kt") && (p.startsWith("app/") || p.startsWith("src/main/")); }
 
     /** Lines the edit adds (replace text minus lines already in the search text), or the whole content of a new file. */
     private static String introduced(Edit e) {
@@ -146,25 +155,29 @@ final class BuildLogic {
 
     /**
      * Checks the AI's plan BEFORE it goes to review or a commit and returns the changed files (same as apply):
-     * every edit must match its file, no Kotlin or kapt, no AndroidX/Material unless android.useAndroidX=true was already on,
-     * and every component named in AndroidManifest.xml must have a class (allPaths = every file in the repo; null skips that check).
-     * Throws IllegalArgumentException with a message that is fed straight back to the AI.
+     * every edit must match its file; Android Kotlin sources need the Kotlin plugin in the Gradle files (already there or added in the
+     * same reply) and AndroidX/Material need android.useAndroidX=true (already on or turned on in the same reply), checked only when
+     * those files were read; and every component named in AndroidManifest.xml must have a class (allPaths = every file in the repo;
+     * null skips that check). Throws IllegalArgumentException with a message that is fed straight back to the AI.
      */
     static Map<String, String> check(Plan plan, Map<String, String> orig, Collection<String> allPaths) {
         Map<String, String> changed = apply(plan, orig);
-        boolean ax = androidXEnabled(orig.get("gradle.properties"));
+        Map<String, String> result = new LinkedHashMap<>(orig);
+        result.putAll(changed);
+        boolean needKotlin = false; String ktFile = null, axFile = null, axWhat = null;
         for (Edit e : plan.edits) {
+            if (androidKotlin(e.path)) { needKotlin = true; if (ktFile == null) ktFile = e.path; }
             String pl = e.path.toLowerCase(Locale.US);
-            if (pl.endsWith(".kt")) throw new IllegalArgumentException("The AI's change adds a Kotlin file (" + e.path + "). This app is Java only; write it as a .java file.");
-            String add = introduced(e);
-            Matcher k = KOTLIN.matcher(add);
-            if (k.find()) throw new IllegalArgumentException("The AI's change for " + e.path + " brings in Kotlin/kapt ('" + k.group() + "'). This app is Java only: no Kotlin plugin, no kapt.");
-            if (!ax) {
-                Matcher x = ANDROIDX.matcher(add);
-                if (x.find()) throw new IllegalArgumentException("The AI's change for " + e.path + " uses AndroidX/Material ('" + x.group() + "') but this app has android.useAndroidX=false. Use plain android.* classes (Activity, android.widget.*, Theme.Material.* from the platform).");
-                if (pl.equals("gradle.properties") && Pattern.compile("(?i)useAndroidX\\s*=\\s*true").matcher(add).find()) throw new IllegalArgumentException("The AI's change turns android.useAndroidX on. It must stay false; use plain android.* classes.");
-            }
+            if (pl.endsWith(".swift") || pl.startsWith("ios/") || pl.contains("-ios/")) continue;   // iOS sources: no Android rules
+            Matcher x = ANDROIDX.matcher(introduced(e));
+            if (axFile == null && x.find()) { axFile = e.path; axWhat = x.group(); }
         }
+        boolean gradleKnown = false, kotlinOn = false;
+        for (Map.Entry<String, String> f : result.entrySet()) if (f.getValue() != null && androidBuildFile(f.getKey())) { gradleKnown = true; if (KOTLIN_ON.matcher(f.getValue()).find()) kotlinOn = true; }
+        if (needKotlin && gradleKnown && !kotlinOn)
+            throw new IllegalArgumentException("The AI's change adds Kotlin (" + ktFile + ") but the Gradle files don't apply the Kotlin Android plugin. In the same reply add it to app/build.gradle (for example id 'org.jetbrains.kotlin.android' with its version in the root build.gradle), or write the file as .java.");
+        if (axFile != null && result.containsKey("gradle.properties") && !androidXEnabled(result.get("gradle.properties")))
+            throw new IllegalArgumentException("The AI's change for " + axFile + " uses AndroidX/Material ('" + axWhat + "') but gradle.properties has android.useAndroidX=false. In the same reply set android.useAndroidX=true in gradle.properties and add the androidx dependencies to app/build.gradle.");
         if (allPaths != null) {
             Map<String, String> merged = new LinkedHashMap<>(orig);
             merged.putAll(changed);
@@ -214,10 +227,9 @@ final class BuildLogic {
     static String refusePath(String path) {
         String p = path.toLowerCase(Locale.US);
         if (p.isEmpty() || p.contains("..")) return "Unsafe file path: " + path;
-        if (p.startsWith(".github/")) return "SourceBots doesn't let the AI change the build workflow (" + path + ").";
         if (p.endsWith(".jks") || p.endsWith(".keystore") || p.contains("keystore") || p.endsWith(".p12") || p.endsWith(".pem")
-                || p.endsWith("local.properties") || p.endsWith("signing.properties") || p.startsWith("gradle/wrapper/") || p.equals("gradlew") || p.equals("gradlew.bat"))
-            return "SourceBots doesn't let the AI change signing, keys or the build tool (" + path + ").";
+                || p.endsWith("local.properties") || p.endsWith("signing.properties") || p.endsWith("gradle-wrapper.jar") || p.equals("gradlew") || p.equals("gradlew.bat"))
+            return "SourceBots doesn't let the AI change signing, keys or the Gradle wrapper scripts (" + path + ").";
         return null;
     }
 
@@ -388,9 +400,11 @@ final class BuildLogic {
     /** Paths worth showing the AI (source, layouts, gradle, notes) — never native engine sources, images or keys. */
     static boolean listable(String path) {
         String p = path.toLowerCase(Locale.US);
-        if (refusePath(path) != null && !p.startsWith(".github/")) return false;
+        if (refusePath(path) != null) return false;
         if (p.contains("/cpp/llama.cpp/") || p.contains("/fonts/") || p.startsWith("tests/") && p.endsWith(".pdf")) return false;
         return p.endsWith(".java") || p.endsWith(".kt") || p.endsWith(".xml") || p.endsWith(".gradle") || p.endsWith(".properties") || p.endsWith(".md")
-                || p.endsWith(".txt") || p.endsWith(".json") || p.endsWith(".py") || p.endsWith(".sh") || p.endsWith("cmakelists.txt") || p.endsWith(".cpp") || p.endsWith(".pro");
+                || p.endsWith(".txt") || p.endsWith(".json") || p.endsWith(".py") || p.endsWith(".sh") || p.endsWith("cmakelists.txt") || p.endsWith(".cpp") || p.endsWith(".pro")
+                || p.endsWith(".kts") || p.endsWith(".toml") || p.endsWith(".swift") || p.endsWith(".plist") || p.endsWith(".entitlements") || p.endsWith(".xcconfig")
+                || p.endsWith(".pbxproj") || p.endsWith(".yml") || p.endsWith(".yaml") || p.endsWith(".html") || p.endsWith(".css") || p.endsWith(".js") || p.endsWith(".ts");
     }
 }

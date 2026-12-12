@@ -19,8 +19,8 @@ SourceBots changes, builds and updates Kate's apps through private GitHub repos.
 
 ## Change an app (in SourceBots: More > Change or create apps)
 1. Kate picks the app and describes the change in plain words.
-2. The code AI (her own OpenRouter key and a model she picks; blocked vendors and auto-routers refused) sees the file list, picks up to 8 files, reads them via the GitHub API and answers with SEARCH/REPLACE edits.
-3. SourceBots refuses edits to signing, keystores, the Gradle wrapper and `.github/`, and anything that looks like a key.
+2. The code AI (her own OpenRouter key and a model she picks; blocked vendors and auto-routers refused) sees the file list, picks up to 30 files (the Gradle files and the manifest always come along), reads them via the GitHub API and answers with SEARCH/REPLACE edits.
+3. SourceBots refuses edits to signing files, keystores and the Gradle wrapper scripts, and anything that looks like a key. Since v0.8.7 Kotlin, Jetpack Compose, AndroidX, Swift/iOS folders and `.github/` workflows are allowed; requests are refused only for sexual content involving minors or explicit sexual content.
 4. Kate sees a summary and the exact diff and taps Confirm & build.
 5. SourceBots bumps versionCode/versionName in `app/build.gradle`, commits to `main` (one commit, message starts `SourceBots change:`), and follows the Actions run step by step.
 6. When it's green it downloads the release APK, checks the package, the signer and that it isn't a downgrade, then offers Install (Android's installer asks again).

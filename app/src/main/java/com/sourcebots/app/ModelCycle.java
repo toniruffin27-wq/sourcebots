@@ -16,9 +16,9 @@ final class ModelCycle {
     /** Most models tried for one question (the first plus alternates). */
     static final int MAX_MODELS = 4;
     /** Follow-up passes allowed to finish a reply that was cut off. */
-    static final int CONTINUE_PASSES = 3;
+    static final int CONTINUE_PASSES = 8;
     /** Whole-reply attempts when the checker rejects the AI's edits. */
-    static final int ATTEMPTS = 3;
+    static final int ATTEMPTS = 4;
 
     static final class Reply {
         final int code; final String text; final boolean retry;

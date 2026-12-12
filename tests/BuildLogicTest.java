@@ -35,11 +35,12 @@ public class BuildLogicTest {
         Map<String, String> dup = new HashMap<>(); dup.put("f/X.java", "a\na\n");
         throwsMsg(() -> BuildLogic.apply(BuildLogic.parse("=== FILE: f/X.java\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE\n"), dup), "more than one", "ambiguous");
         throwsMsg(() -> BuildLogic.apply(BuildLogic.parse("=== FILE: f/Y.java\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE\n"), dup), "doesn't exist", "missing file");
-        throwsMsg(() -> BuildLogic.apply(BuildLogic.parse("=== NEWFILE: .github/workflows/x.yml\nx\n=== END\n"), dup), "workflow", "workflow refused");
+        eq(BuildLogic.apply(BuildLogic.parse("=== NEWFILE: .github/workflows/x.yml\nx\n=== END\n"), dup).containsKey(".github/workflows/x.yml"), true, "v0.8.7: workflow files allowed");
         throwsMsg(() -> BuildLogic.apply(BuildLogic.parse("=== NEWFILE: keystore/k.jks\nx\n=== END\n"), dup), "signing", "keystore refused");
         throwsMsg(() -> BuildLogic.apply(BuildLogic.parse("=== NEWFILE: ../etc/x\nx\n=== END\n"), dup), "Unsafe", "path traversal");
         throwsMsg(() -> BuildLogic.apply(BuildLogic.parse("=== NEWFILE: a/K.java\nString k = \"sk-or-v1-0123456789abcdef0123456789abcdef\";\n=== END\n"), dup), "key or password", "secret refused");
-        eq(BuildLogic.refusePath("gradle/wrapper/gradle-wrapper.properties") != null, true, "wrapper refused");
+        eq(BuildLogic.refusePath("gradle/wrapper/gradle-wrapper.jar") != null, true, "wrapper jar refused");
+        eq(BuildLogic.refusePath("gradlew") != null, true, "wrapper script refused");
         eq(BuildLogic.refusePath("app/src/main/java/A.java"), null, "normal ok");
         // ---- v0.8.5: truncated blocks are rejected, not silently accepted
         throwsMsg(() -> BuildLogic.parse("SUMMARY: x\n=== NEWFILE: app/src/main/java/a/Half.java\nclass Half {\n  void f() {\n"), "no '=== END' marker", "truncated NEWFILE (no END at all)");
@@ -48,7 +49,7 @@ public class BuildLogicTest {
         eq(BuildLogic.parse("=== NEWFILE: a/A.java\nclass A {}\n=== END\ntrailing chat\n").edits.get(0).content, "class A {}\n", "content stops at END");
         eq(BuildLogic.truncation("=== NEWFILE: a/A.java\nclass A {}\n=== END\n"), null, "complete = no truncation");
         eq(BuildLogic.truncation("=== NEWFILE: a/A.java\nclass A {"), "a/A.java", "truncated path");
-        // ---- v0.8.5: strict check of the AI's edits (format, Java only, no AndroidX, manifest classes)
+        // ---- v0.8.5 check of the AI's edits (format, manifest classes); v0.8.7: Kotlin/AndroidX allowed when the build enables them
         Map<String, String> repo = new HashMap<>();
         repo.put("gradle.properties", "android.useAndroidX=false\n");
         repo.put("app/src/main/java/com/x/MainActivity.java", "package com.x;\nclass MainActivity {\n    int a = 1;\n}\n");
@@ -62,15 +63,15 @@ public class BuildLogicTest {
         // SEARCH that does not match the file
         throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: app/src/main/java/com/x/MainActivity.java\n<<<<<<< SEARCH\nnot in file\n=======\nx\n>>>>>>> REPLACE\n"), repo, all), "doesn't match", "SEARCH must match");
         // Kotlin, kapt
-        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== NEWFILE: app/src/main/java/com/x/Util.kt\nfun f() {}\n=== END\n"), repo, all), "Kotlin file", ".kt file rejected");
+        eq(BuildLogic.check(BuildLogic.parse("=== NEWFILE: app/src/main/java/com/x/Util.kt\nfun f() {}\n=== END\n"), repo, all).size(), 1, "v0.8.7: .kt file allowed (no Gradle file read)");
         repo.put("app/build.gradle", "plugins {\n    id 'com.android.application'\n}\ndependencies {\n}\n");
-        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: app/build.gradle\n<<<<<<< SEARCH\n    id 'com.android.application'\n=======\n    id 'com.android.application'\n    id 'kotlin-android'\n>>>>>>> REPLACE\n"), repo, all), "Kotlin/kapt", "kotlin plugin rejected");
-        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: app/build.gradle\n<<<<<<< SEARCH\ndependencies {\n=======\ndependencies {\n    kapt 'x:y:1'\n>>>>>>> REPLACE\n"), repo, all), "Kotlin/kapt", "kapt rejected");
-        // AndroidX / Material while useAndroidX=false
+        eq(BuildLogic.check(BuildLogic.parse("=== FILE: app/build.gradle\n<<<<<<< SEARCH\n    id 'com.android.application'\n=======\n    id 'com.android.application'\n    id 'kotlin-android'\n>>>>>>> REPLACE\n"), repo, all).size(), 1, "v0.8.7: kotlin plugin allowed");
+        eq(BuildLogic.check(BuildLogic.parse("=== FILE: app/build.gradle\n<<<<<<< SEARCH\ndependencies {\n=======\ndependencies {\n    kapt 'x:y:1'\n>>>>>>> REPLACE\n"), repo, all).size(), 1, "v0.8.7: kapt allowed");
+        // AndroidX / Material while useAndroidX=false: a fix-it hint (turn it on in the same reply)
         throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== NEWFILE: app/src/main/java/com/x/B.java\nimport androidx.appcompat.app.AppCompatActivity;\nclass B {}\n=== END\n"), repo, all), "android.useAndroidX=false", "androidx import rejected");
         throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== NEWFILE: app/src/main/java/com/x/B.java\nimport com.google.android.material.button.MaterialButton;\nclass B {}\n=== END\n"), repo, all), "AndroidX/Material", "material rejected");
         throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: app/build.gradle\n<<<<<<< SEARCH\ndependencies {\n=======\ndependencies {\n    implementation 'androidx.core:core:1.12.0'\n>>>>>>> REPLACE\n"), repo, all), "AndroidX/Material", "androidx dependency rejected");
-        throwsMsg(() -> BuildLogic.check(BuildLogic.parse("=== FILE: gradle.properties\n<<<<<<< SEARCH\nandroid.useAndroidX=false\n=======\nandroid.useAndroidX=true\n>>>>>>> REPLACE\n"), repo, all), "useAndroidX", "turning AndroidX on rejected");
+        eq(BuildLogic.check(BuildLogic.parse("=== FILE: gradle.properties\n<<<<<<< SEARCH\nandroid.useAndroidX=false\n=======\nandroid.useAndroidX=true\n>>>>>>> REPLACE\n"), repo, all).size(), 1, "v0.8.7: turning AndroidX on allowed");
         // an existing line that already mentions androidx is not "introduced"
         Map<String, String> old = new HashMap<>(repo); old.put("app/src/main/java/com/x/Old.java", "import androidx.foo.Bar;\nint z = 1;\n");
         eq(BuildLogic.check(BuildLogic.parse("=== FILE: app/src/main/java/com/x/Old.java\n<<<<<<< SEARCH\nimport androidx.foo.Bar;\nint z = 1;\n=======\nimport androidx.foo.Bar;\nint z = 2;\n>>>>>>> REPLACE\n"), old, all).size(), 1, "pre-existing androidx line allowed");

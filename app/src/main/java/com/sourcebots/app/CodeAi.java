@@ -21,7 +21,9 @@ final class CodeAi {
     private CodeAi() {}
     static final String S_KEY = "CODE_AI_KEY";
     static final String BASE = "https://openrouter.ai/api/v1";
-    static final int MAX_CHARS = 360_000;
+    static final int MAX_CHARS = 600_000;
+    /** v0.8.7: files the AI may read for one change (was 8). */
+    static final int MAX_FILES = 30;
 
     static String model(SharedPreferences p) { return p.getString("codeModel", BuildLogic.DEFAULT_CODE_MODEL); }
     static boolean allowPaid(SharedPreferences p) { return "paid".equals(Brain.mode(p)); }
@@ -29,14 +31,16 @@ final class CodeAi {
     static volatile String lastBrain = "";
 
     static final String RULES =
-            "You are the coding helper inside SourceBots, changing an Android app (Java, Gradle, no AndroidX, no Kotlin) for its owner. "
-            + "Make the smallest correct change for what she asks. Never add keys, passwords or tokens. Never change signing, keystores, the Gradle wrapper or .github workflows. "
+            "You are the coding helper inside SourceBots, building and changing the owner's apps on her private GitHub: Android (Java, or Kotlin with Jetpack Compose), "
+            + "iOS (Swift, SwiftUI), web, and the workflows that build them. " + BuildPolicy.DIRECTIVE + " "
+            + "Make the complete change she asks for, and match the project's language and build setup unless she asks for another. "
+            + "Never put real keys, passwords or tokens in code (use placeholders or build secrets) and never change signing files, keystores or the Gradle wrapper scripts. "
             + "Do not change versionCode or versionName; SourceBots bumps them. Keep the app's look and features unless she asks otherwise. "
-            + "Never mention or use any AI model, vendor or product by name in the app's text unless she asks for it. If something can't be done safely, say so in SUMMARY and make no edits.";
+            + "Never mention any AI model or AI vendor by name in the app's text unless she asks for it.";
 
     static final String PICK =
             "\n\nStep 1. Below is the list of files in the repo and her request. Reply with ONLY one line:\nFILES: path1, path2, ...\n"
-            + "listing the files (at most 8) you need to read to make the change. Include app/build.gradle and AndroidManifest.xml only if needed.";
+            + "listing the files (up to " + MAX_FILES + ") you need to read or will change. The Gradle files and AndroidManifest.xml are always included for you.";
 
     static final String EDIT =
             "\n\nStep 2. Reply in exactly this format and nothing else:\n"
@@ -47,18 +51,19 @@ final class CodeAi {
             + "SEARCH text must match the current file exactly, character for character. "
             + "An existing file is ONLY changed with SEARCH/REPLACE blocks; never paste a whole existing file under === FILE:. "
             + "EVERY === NEWFILE: block must finish with its own line === END. "
-            + "Keep a first version compact and complete: a few small files, each one finished, rather than many half-written ones. "
-            + "Java only: no Kotlin, no kapt, no AndroidX, no Material components (android.useAndroidX is false). "
-            + "Every activity, service, receiver or application class named in AndroidManifest.xml must exist as a .java file.";
+            + "Write every file in full. A complete multi-file project is fine; if the reply runs long, SourceBots asks you to continue. "
+            + "Use the language the project uses or the owner asks for (Java, Kotlin with Jetpack Compose, Swift and so on). When you add Kotlin or AndroidX, "
+            + "enable them in the Gradle files in the same reply (Kotlin Android plugin, android.useAndroidX=true, the dependencies). "
+            + "Every activity, service, receiver or application class named in AndroidManifest.xml must exist.";
 
     /** Output-token caps tried in turn: higher first, lower if a model refuses the cap. */
-    static final int[] LADDER = {24000, 16000, 8000};
+    static final int[] LADDER = {32000, 24000, 16000, 8000};
 
     static String pickFiles(SharedPreferences p, String appLabel, List<String> paths, String request) throws Exception {
         StringBuilder b = new StringBuilder("App: ").append(appLabel).append("\n\nFiles:\n");
         for (String s : paths) b.append(s).append('\n');
         b.append("\nHer request:\n").append(request);
-        return chat(p, LocalLlm.msgs(RULES + PICK, b.toString()), new int[]{2000}, Collections.<String>emptySet()).text;
+        return chat(p, LocalLlm.msgs(RULES + PICK, b.toString()), new int[]{4000}, Collections.<String>emptySet()).text;
     }
 
     static String edits(SharedPreferences p, String appLabel, Map<String, String> files, String request) throws Exception {
