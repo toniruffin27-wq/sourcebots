@@ -62,7 +62,7 @@ public class VaultActivity extends Activity {
         col.setPadding(dp(18), dp(18), dp(18), dp(28));
         sv.addView(col);
         TextView h = text("Secure hand-over", 24, th.dialogAccent);
-        h.setTypeface(Typeface.SERIF, Typeface.BOLD);
+        h.setTypeface(Typeface.create(SuiteStyle.FONT_MEDIUM, Typeface.NORMAL));   // v0.8.6 Apple-style heading
         h.setAccessibilityHeading(true);
         col.addView(h);
         col.addView(text("Logins and cards saved here are encrypted on this tablet with an Android Keystore key. Bots only ever see placeholders such as {{login:netflix}} or {{card:visa}}, never the values. "

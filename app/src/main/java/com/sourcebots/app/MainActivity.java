@@ -83,7 +83,10 @@ public class MainActivity extends Activity {
     Typeface script, serifSC;
     final Handler ui = new Handler(Looper.getMainLooper());
     final ExecutorService bg = Executors.newSingleThreadExecutor();
+    final ExecutorService voiceBg = Executors.newSingleThreadExecutor();   // v0.8.6 Source Voice checks never wait behind a reply
     private TextToSpeech tts;
+    private NeuralVoice neural;   // v0.8.6 Source Voice (Kokoro-82M, shared with Sevz and Great Source AI)
+    private Store.Bot speakingBot;
 
     private FrameLayout content;
     private LinearLayout botRow, chipsRow, toolsBar, inputBar, messageList;
@@ -179,7 +182,7 @@ public class MainActivity extends Activity {
         if ("schedules".equals(screen) || ("chat".equals(screen) && current != null && workingBot == null)) show(screen);
     }
 
-    @Override protected void onDestroy() { if (CallService.listener == callListener) CallService.listener = null; Sched.onChange = null; if (tts != null) tts.shutdown(); bg.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (CallService.listener == callListener) CallService.listener = null; Sched.onChange = null; if (tts != null) tts.shutdown(); if (neural != null) neural.release(); voiceBg.shutdownNow(); bg.shutdownNow(); super.onDestroy(); }
 
     @Override public void onBackPressed() {
         if (locked) { if (!lock.cancelChange()) moveTaskToBack(true); return; }
@@ -390,7 +393,7 @@ public class MainActivity extends Activity {
         col.setPadding(dp(24), dp(36), dp(24), dp(24));
         TextView top = new TextView(this);
         top.setText("Open dialogue");
-        top.setTypeface(serifSC); top.setTextSize(18); top.setTextColor(c("#FFE8CF8A")); top.setGravity(Gravity.CENTER);
+        top.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style top.setTextSize(18); top.setTextColor(c("#FFE8CF8A")); top.setGravity(Gravity.CENTER);
         col.addView(top);
         callAvatar = new View(this);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(132), dp(132));
@@ -683,6 +686,7 @@ public class MainActivity extends Activity {
         frame.addView(lock, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         SourceSuiteUi.frame(frame, dens);   // v0.8.4: detailed luminous border around the main screen
         setContentView(frame);
+        SourceSuiteUi.keepAppleFonts(frame);   // v0.8.6: Apple-style humanist sans-serif on every screen
     }
 
     /** v0.8.4: past messages (bot history) open full screen from the bottom bar. */
@@ -736,7 +740,7 @@ public class MainActivity extends Activity {
         sidebarList.removeAllViews();
         TextView h = new TextView(this);
         h.setText("Bots (" + store.bots.size() + ")");
-        h.setTypeface(serifSC); h.setTextSize(19); h.setTextColor(th.dialogAccent);
+        h.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style h.setTextSize(19); h.setTextColor(th.dialogAccent);
         h.setPadding(dp(4), 0, 0, dp(6)); h.setAccessibilityHeading(true);
         sidebarList.addView(h);
         for (final Store.Bot b : store.bots) {
@@ -898,7 +902,7 @@ public class MainActivity extends Activity {
         col.setPadding(dp(12), 0, dp(6), 0);
         TextView n = new TextView(this);
         n.setText(b.name);
-        n.setTypeface(serifSC);
+        n.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style
         n.setTextSize(22);
         n.setTextColor(text);
         col.addView(n);
@@ -1113,7 +1117,7 @@ public class MainActivity extends Activity {
         sv.addView(col);
         TextView title = new TextView(this);
         title.setText("What works and what's not yet");
-        title.setTypeface(serifSC);
+        title.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style
         title.setTextSize(22);
         title.setTextColor(th.dialogAccent);
         title.setAccessibilityHeading(true);
@@ -1204,7 +1208,7 @@ public class MainActivity extends Activity {
         card.addView(av, new LinearLayout.LayoutParams(dp(64), dp(64)));
         TextView n = new TextView(this);
         n.setText(b.name);
-        n.setTypeface(serifSC);
+        n.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style
         n.setTextSize(20);
         n.setSingleLine(true);
         n.setGravity(Gravity.CENTER);
@@ -1245,17 +1249,13 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
         card.setPadding(dp(10), dp(14), dp(10), dp(14));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(th.night ? c("#66000000") : c("#99FFFDF8"));
-        g.setCornerRadius(dp(16));
-        g.setStroke(dp(1.5f), c(GOLD), dp(6), dp(4));
-        card.setBackground(g);
+        card.setBackground(GoldTrim.pressable(dens, new int[]{th.night ? c("#66000000") : c("#99FFFDF8")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));   // v0.8.6 rounded card, gold trim
         TextView plus = goldText("+", serifSC, 44);
         plus.setGravity(Gravity.CENTER);
         card.addView(plus);
         TextView t = new TextView(this);
         t.setText("Create a bot");
-        t.setTypeface(serifSC);
+        t.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style
         t.setTextSize(19);
         t.setTextColor(th.dialogAccent);
         t.setGravity(Gravity.CENTER);
@@ -1268,35 +1268,25 @@ public class MainActivity extends Activity {
 
     /** Card styles a bot can wear. Returns the text colour that reads on it. */
     private int styleCard(final View card, String style) {
-        final float r = dp(16);
+        final float r = dp(SuiteStyle.RADIUS_CARD);   // v0.8.6: 20 dp Apple-style cards
         if ("night".equals(style)) {
             card.setBackground(new Backdrop(Theme.get(true), Backdrop.Kind.PLAIN, dens, null));
             card.setOutlineProvider(new ViewOutlineProvider() {
                 @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); }
             });
             card.setClipToOutline(true);
-            GradientDrawable rim = new GradientDrawable();
-            rim.setColor(Color.TRANSPARENT);
-            rim.setCornerRadius(r);
-            rim.setStroke(dp(1.5f), c(GOLD));
-            card.setForeground(rim);
+            card.setForeground(new GoldTrim(dens, new int[]{Color.TRANSPARENT}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
             return c("#FAEBC8");
         }
         if ("parchment".equals(style)) {
-            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{c("#FBF0D4"), c("#F3E2B3")});
-            g.setCornerRadius(r);
-            g.setStroke(dp(1.5f), c("#B8902E"));
-            card.setBackground(g);
+            card.setBackground(new GoldTrim(dens, new int[]{c("#FBF0D4"), c("#F3E2B3")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
             return c("#3B2707");
         }
         if ("outline".equals(style)) {
-            card.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFDF8"), c(GOLD), 16));
+            card.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFDF8"), c(GOLD), SuiteStyle.RADIUS_CARD));
             return th.night ? c("#F3E2B3") : th.fieldText;
         }
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{c("#E6C46A"), c("#CFA845")});
-        g.setCornerRadius(r);
-        g.setStroke(dp(1), c("#A8842A"));
-        card.setBackground(g);
+        card.setBackground(new GoldTrim(dens, new int[]{c("#EBCB78"), c("#CFA845")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
         return c("#2A1A04");
     }
 
@@ -1810,19 +1800,102 @@ public class MainActivity extends Activity {
         };
         addBtn(box, "\u25B6 Preview", v -> { apply.run(); speakAs(editing, "Hi, I'm " + (editing.name.isEmpty() ? "your new bot" : editing.name) + ". This is how I sound."); });
         box.addView(dialogTextSmall("Voices on this tablet (" + vs.size() + "). They're free and work offline. More: Android Settings \u2192 Text-to-speech \u2192 install voice data."));
+        box.addView(dialogTextSmall("When Source Voice (the real-person voice, Settings \u2192 Voice) is running, bots speak with it at this speed; these voices are used when it isn't."));
         box.addView(rg);
         showThemed(themedDialog("Voice").setView(wrap(box)).setPositiveButton("Use", (x, y) -> { apply.run(); after.run(); }).setNegativeButton("Cancel", null));
     }
 
-    /** Speaks with a bot's own voice, pitch and speed (on-device TTS). */
+    /** v0.8.6: Source Voice on unless she turned it off in Settings, Voice. */
+    boolean neuralOn() { return prefs.getBoolean("neuralVoice", true); }
+    String neuralVoiceId() { return prefs.getString("neuralVoiceId", SourceVoice.VOICE_SOFT); }
+
+    NeuralVoice neural() {
+        if (neural == null) neural = new NeuralVoice((sentence, first) -> androidSpeak(speakingBot, sentence, first));
+        return neural;
+    }
+
+    /**
+     * Speaks with a bot's voice. v0.8.6: the shared real-person neural voice (Source Voice, Kokoro-82M on 127.0.0.1:8096) with
+     * gapless streaming and clean text; Android's on-device voice (the bot's own voice, pitch and speed) when it isn't running.
+     */
     void speakAs(Store.Bot b, final String text) {
-        if (tts == null) { tts = new TextToSpeech(this, st -> ui.post(() -> { if (st == TextToSpeech.SUCCESS) speakAs(b, text); else toast("Speech isn't available"); })); return; }
+        String clean = VoiceText.clean(text);
+        if (clean.isEmpty()) return;
+        speakingBot = b;
+        if (tts != null) { try { tts.stop(); } catch (Exception ignored) {} }
+        if (neuralOn()) { neural().speak(clean, neuralVoiceId(), SourceVoice.speedFor(b == null ? 1f : b.rate)); return; }
+        androidSpeak(b, clean, true);
+    }
+
+    /** Android's on-device voice (fallback). first = start fresh, else queue after the sentence being said. */
+    void androidSpeak(Store.Bot b, final String text, final boolean first) {
+        if (tts == null) { tts = new TextToSpeech(this, st -> ui.post(() -> { if (st == TextToSpeech.SUCCESS) androidSpeak(b, text, first); else toast("Speech isn't available"); })); return; }
         try {
             tts.setLanguage(Locale.getDefault());
             if (b != null && !b.voice.isEmpty()) for (android.speech.tts.Voice v : tts.getVoices()) if (v.getName().equals(b.voice)) { tts.setVoice(v); break; }
-            tts.setPitch(b == null ? 1f : b.pitch); tts.setSpeechRate(b == null ? 1f : b.rate);
+            tts.setPitch(b == null ? 1f : Math.max(VoiceText.MIN_PITCH, b.pitch)); tts.setSpeechRate(b == null ? 1f : b.rate);   // v0.8.6: below 0.80 pitch sounds robotic
         } catch (Exception ignored) {}
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sb");
+        tts.speak(text, first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, "sb");
+    }
+
+    /** v0.8.6: pick one of Source Voice's natural voices (54 Kokoro-82M voices) with a preview. */
+    private void pickNeuralVoice(final TextView show) {
+        voiceBg.execute(() -> {
+            final List<String> vs = SourceVoice.voices();
+            final boolean up = SourceVoice.available();
+            ui.post(() -> {
+                LinearLayout box = dialogBox();
+                box.addView(dialogTextSmall(up ? "Source Voice is running (" + SourceVoice.engine() + "). Tap a voice, then Preview." : "Source Voice isn't running yet, so Preview uses Android's voice. Set it up with the button in Settings, Voice."));
+                final RadioGroup rg = new RadioGroup(this);
+                String cur = neuralVoiceId();
+                for (int i = 0; i < vs.size(); i++) {
+                    RadioButton rb = new RadioButton(this); rb.setId(7001 + i);
+                    rb.setText(SourceVoice.label(vs.get(i)) + "  \u00B7  " + vs.get(i)); rb.setTextColor(th.dialogText);
+                    rg.addView(rb);
+                    if (vs.get(i).equals(cur)) rg.check(7001 + i);
+                }
+                addBtn(box, "\u25B6 Preview", v -> {
+                    int id = rg.getCheckedRadioButtonId();
+                    String vid = id > 7000 ? vs.get(id - 7001) : cur;
+                    speakingBot = null;
+                    neural().speak("Hi Kate, this is " + SourceVoice.label(vid).replaceAll(" \\(.*", "") + ". This is how I sound in SourceBots.", vid, 1.0f);
+                });
+                box.addView(rg);
+                showThemed(themedDialog("Source Voice").setView(wrap(box)).setPositiveButton("Use", (x, y) -> {
+                    int id = rg.getCheckedRadioButtonId();
+                    if (id > 7000) { prefs.edit().putString("neuralVoiceId", vs.get(id - 7001)).apply(); if (show != null) show.setText("Voice: " + SourceVoice.label(vs.get(id - 7001))); }
+                }).setNegativeButton("Cancel", null));
+            });
+        });
+    }
+
+    /** v0.8.6: writes the bundled source_voice.py into Download/ (MediaStore) and copies the one Termux line. */
+    private void saveSourceVoice() {
+        voiceBg.execute(() -> {
+            String err = null;
+            try {
+                byte[] data;
+                try (java.io.InputStream in = getAssets().open("source_voice.py")) { data = SourceVoice.read(in, 1 << 20); }
+                android.content.ContentResolver cr = getContentResolver();
+                android.net.Uri col = android.provider.MediaStore.Downloads.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                try (android.database.Cursor c = cr.query(col, new String[]{android.provider.MediaStore.MediaColumns._ID}, android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?", new String[]{"source_voice.py"}, null)) {
+                    while (c != null && c.moveToNext()) { try { cr.delete(android.content.ContentUris.withAppendedId(col, c.getLong(0)), null, null); } catch (Exception ignored) {} }
+                }
+                android.content.ContentValues v = new android.content.ContentValues();
+                v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "source_voice.py");
+                v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/x-python");
+                v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                android.net.Uri u = cr.insert(col, v);
+                if (u == null) throw new Exception("Android didn't make the file");
+                try (java.io.OutputStream o = cr.openOutputStream(u)) { o.write(data); }
+            } catch (Exception e) { err = errText(e); }
+            final String fe = err;
+            ui.post(() -> {
+                if (fe != null) { notDone("Couldn't save source_voice.py to Downloads: " + fe); return; }
+                ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Source Voice", SourceVoice.TERMUX_SETUP));
+                showThemed(themedDialog("Source Voice").setView(dialogText("Saved Download/source_voice.py. The Termux line is copied; paste it in Termux:\n\n" + SourceVoice.TERMUX_SETUP + "\n\nIf Sevz or Great Source AI already started Source Voice, SourceBots uses the same one.")).setPositiveButton("OK", null));
+            });
+        });
     }
 
     private View choiceRow(final String[] ids, String[] names, String selected, final boolean glyph) {
@@ -1893,7 +1966,7 @@ public class MainActivity extends Activity {
         card.setElevation(dp(3));   // v0.8.3: clean card surface
         TextView h = new TextView(this);
         h.setText(title == null ? "Unknown action" : title);
-        h.setTypeface(serifSC);
+        h.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style
         h.setTextSize(18);
         h.setTextColor(th.dialogAccent);
         card.addView(h);
@@ -2965,6 +3038,16 @@ public class MainActivity extends Activity {
         section(box, "Access");   // v0.8.3 toggles, saved as soon as you flip them
         box.addView(accessSwitch("Online / web access (web search and browser)", "online"));
         box.addView(accessSwitch("Screen control and navigation (Hands)", "screenControl"));
+        section(box, "Voice");   // v0.8.6 Source Voice, the same real-person voice as Sevz and Great Source AI
+        box.addView(dialogTextSmall("Source Voice: a free, real-person neural voice (Kokoro-82M) that runs in Termux on this tablet (127.0.0.1:8096), shared by SourceBots, Sevz and Great Source AI. When it isn't running, SourceBots uses Android's voice."));
+        box.addView(accessSwitchDefault("Real-person voice (Source Voice)", "neuralVoice", true));
+        final TextView nvShow = dialogTextSmall("Voice: " + SourceVoice.label(neuralVoiceId()));
+        box.addView(nvShow);
+        final TextView nvStatus = dialogTextSmall("Checking Source Voice\u2026");
+        box.addView(nvStatus);
+        voiceBg.execute(() -> { SourceVoice.forget(); final boolean up = SourceVoice.available(); ui.post(() -> nvStatus.setText(up ? "\u2713 Source Voice is running (" + SourceVoice.engine() + ")" : "\u2717 Source Voice isn't running. Android's voice is used until it is.")); });
+        addBtn(box, "Choose a Source Voice voice\u2026", v -> pickNeuralVoice(nvShow));
+        addBtn(box, "Set up Source Voice in Termux", v -> saveSourceVoice());
         section(box, "App lock");
         box.addView(dialogTextSmall("SourceBots asks for your code when it opens and after 30 seconds in the background."));
         Button cc = goldButton("Change code");
@@ -3100,6 +3183,14 @@ public class MainActivity extends Activity {
         else if (v instanceof TextView) b.append(((TextView) v).getText()).append(' ');
         else if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) b.append(viewText(g.getChildAt(i))); }
         return b.toString();
+    }
+
+    private android.widget.Switch accessSwitchDefault(String text, final String key, boolean def) {
+        android.widget.Switch sw = accessSwitch(text, key);
+        sw.setOnCheckedChangeListener(null);
+        sw.setChecked(prefs.getBoolean(key, def));
+        sw.setOnCheckedChangeListener((b, on) -> { prefs.edit().putBoolean(key, on).apply(); conns.log("SETTINGS", null, text, on ? "on" : "off", true); if (!on && neural != null) neural.stop(); });
+        return sw;
     }
 
     private android.widget.Switch accessSwitch(String text, final String key) {
@@ -3759,10 +3850,7 @@ public class MainActivity extends Activity {
         try { startActivityForResult(i, REQ_VOICE); } catch (Exception e) { toast("No voice input found on this device"); }
     }
 
-    private void speak(final String text) {
-        if (tts == null) tts = new TextToSpeech(this, st -> { if (st == TextToSpeech.SUCCESS) { tts.setLanguage(Locale.getDefault()); tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sb"); } else toast("Speech isn't available"); });
-        else tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sb");
-    }
+    private void speak(final String text) { speakAs(null, text); }   // v0.8.6: Source Voice first, Android voice as fallback
 
     void copy(String s) {
         ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("SourceBots", s));
@@ -3866,42 +3954,36 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    GradientDrawable goldFill() {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{c("#F6DC8E"), c(GOLD), c("#B8902E")});
-        g.setCornerRadius(dp(14));
-        g.setStroke(dp(1), th.night ? c("#FFE9A8") : c("#A8842A"));
-        return g;
+    /** v0.8.6: gold pill (22 dp) with the metallic multi-stop gold trim and a soft gold ripple. */
+    android.graphics.drawable.Drawable goldFill() {
+        return GoldTrim.pressable(dens, SuiteStyle.GOLD_FILL, SuiteStyle.RADIUS_BUTTON, SuiteStyle.TRIM_DP);
     }
 
     Button goldButton(String label) {
         Button b = new Button(this);
         b.setText(label);
         b.setTextColor(Color.BLACK);
-        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        b.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style
+        b.setAllCaps(false);
         b.setMinWidth(dp(64));
         b.setMinimumWidth(dp(64));
         b.setPadding(dp(18), 0, dp(18), 0);
-        b.setTextSize(14.5f);
-        b.setLetterSpacing(0.02f);
+        b.setTextSize(SuiteStyle.SP_BUTTON);
+        b.setLetterSpacing(SuiteStyle.LS_BUTTON);
         b.setStateListAnimator(null);
         b.setElevation(dp(2));   // v0.8.3: subtle elevation on every gold button
         b.setBackground(goldFill());
         return b;
     }
 
-    GradientDrawable rounded(int fill, int stroke, float radiusDp) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(fill);
-        g.setCornerRadius(dp(radiusDp));
-        g.setStroke(dp(1), stroke);
-        return g;
+    /** v0.8.6: rounded panel (at least 18 dp) with the metallic gold trim. The stroke colour is kept for callers; the trim is always gold. */
+    android.graphics.drawable.Drawable rounded(int fill, int stroke, float radiusDp) {
+        return GoldTrim.pressable(dens, new int[]{fill}, Math.max(SuiteStyle.RADIUS_PANEL, radiusDp), SuiteStyle.TRIM_THIN_DP);
     }
 
-    private GradientDrawable bubbleBg(boolean assistant) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, assistant ? new int[]{th.asstA, th.asstB} : new int[]{th.userA, th.userB});
-        g.setCornerRadius(dp(18)   /* v0.8.3: polished bubbles */);
-        g.setStroke(Math.max(1, (int) ((assistant ? 1f : th.userStrokeDp) * dens)), assistant ? th.asstStroke : th.userStroke);
-        return g;
+    /** v0.8.6: 20 dp Apple-style bubbles with the metallic gold trim. */
+    private android.graphics.drawable.Drawable bubbleBg(boolean assistant) {
+        return new GoldTrim(dens, assistant ? new int[]{th.asstA, th.asstB} : new int[]{th.userA, th.userB}, SuiteStyle.RADIUS_CARD, assistant ? SuiteStyle.TRIM_THIN_DP : SuiteStyle.TRIM_DP);
     }
 
     private LinearLayout.LayoutParams rowParams(boolean right) {
@@ -3933,9 +4015,9 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(titleText);
         t.setTextColor(th.dialogAccent);
-        t.setTextSize(21);
-        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        t.setLetterSpacing(0.01f);
+        t.setTextSize(SuiteStyle.SP_TITLE);
+        t.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style title
+        t.setLetterSpacing(SuiteStyle.LS_TITLE);
         t.setPadding(dp(24), dp(20), dp(24), dp(6));
         int style = th.night ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert;
         return new AlertDialog.Builder(this, style).setCustomTitle(t);
@@ -3946,11 +4028,12 @@ public class MainActivity extends Activity {
         dialogs.add(d);
         d.setOnDismissListener(x -> dialogs.remove(d));
         d.setOnShowListener(x -> {
-            if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{dialogBackground(), SourceSuiteUi.border(dens, 18)}));   // v0.8.4: detailed border
+            if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{dialogBackground(), SourceSuiteUi.border(dens, SuiteStyle.RADIUS_CARD)}));   // v0.8.4: detailed border (v0.8.6 gold trim)
             SourceSuiteUi.fullScreen(d);   // v0.8.4: every window opens full screen
+            if (d.getWindow() != null) SourceSuiteUi.keepAppleFonts(d.getWindow().getDecorView());   // v0.8.6 Apple-style type
             for (int w : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
                 Button btn = d.getButton(w);
-                if (btn != null) btn.setTextColor(th.dialogAccent);
+                if (btn != null) { btn.setTextColor(th.dialogAccent); btn.setAllCaps(false); btn.setTypeface(SourceSuiteUi.MEDIUM); btn.setLetterSpacing(SuiteStyle.LS_BUTTON); }
             }
         });
         d.show();
@@ -3964,15 +4047,15 @@ public class MainActivity extends Activity {
     GradientDrawable skyDrawable(float radiusDp) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, th.sky);
         g.setColors(th.sky, th.skyPos);
-        if (radiusDp > 0) { g.setCornerRadius(dp(radiusDp)); g.setStroke(dp(1), c(GOLD)); }
+        if (radiusDp > 0) g.setCornerRadius(dp(radiusDp));
         return g;
     }
 
     /** A dialog window background: the spectrum plus the wash that keeps text readable. */
     android.graphics.drawable.Drawable dialogBackground() {
         GradientDrawable wash = new GradientDrawable();
-        wash.setColor(th.dialogScrim); wash.setCornerRadius(dp(18)); wash.setStroke(dp(1), Color.argb(200, 212, 175, 55));   // v0.8.3: softer rim, rounder card
-        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{skyDrawable(18), wash});
+        wash.setColor(th.dialogScrim); wash.setCornerRadius(dp(SuiteStyle.RADIUS_CARD));   // v0.8.6: 20 dp, the trim is drawn by SourceSuiteUi.border
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{skyDrawable(SuiteStyle.RADIUS_CARD), wash});
         return ld;
     }
 
@@ -3991,8 +4074,9 @@ public class MainActivity extends Activity {
         TextView m = new TextView(this);
         m.setText(s);
         m.setTextColor(th.dialogText);
-        m.setTextSize(15);
-        m.setLineSpacing(0, 1.12f);
+        m.setTextSize(SuiteStyle.SP_BODY);
+        m.setTypeface(SourceSuiteUi.TEXT);
+        m.setLineSpacing(0, SuiteStyle.LINE_SPACING);
         m.setPadding(dp(24), dp(8), dp(24), dp(8));
         return m;
     }
@@ -4002,7 +4086,8 @@ public class MainActivity extends Activity {
         m.setText(s);
         m.setTextColor(th.dialogText);
         m.setTextSize(14);
-        m.setLineSpacing(0, 1.12f);
+        m.setTypeface(SourceSuiteUi.TEXT);
+        m.setLineSpacing(0, SuiteStyle.LINE_SPACING);
         m.setPadding(0, dp(6), 0, dp(4));
         return m;
     }
@@ -4011,7 +4096,9 @@ public class MainActivity extends Activity {
         TextView l = new TextView(this);
         l.setText(s);
         l.setTextColor(th.dialogAccent);
-        l.setPadding(0, dp(10), 0, 0);
+        l.setTypeface(SourceSuiteUi.MEDIUM);
+        l.setLetterSpacing(SuiteStyle.LS_CAPTION);
+        l.setPadding(dp(4), dp(12), 0, dp(4));
         parent.addView(l);
         return l;
     }
@@ -4022,10 +4109,11 @@ public class MainActivity extends Activity {
         e.setText(value);
         e.setTextColor(th.dialogText);
         e.setHintTextColor(th.night ? c("#B0B0B0") : th.hint);
-        e.setBackgroundTintList(ColorStateList.valueOf(c(GOLD)));
+        e.setBackground(new GoldTrim(dens, new int[]{th.night ? th.fieldBg : c("#F2FFFFFF")}, SuiteStyle.RADIUS_INPUT, SuiteStyle.TRIM_THIN_DP));   // v0.8.6: 16 dp input, gold trim
         e.setSingleLine(true);
-        e.setTextSize(15);
-        e.setPadding(dp(4), dp(10), dp(4), dp(10));   // v0.8.3: consistent field spacing
+        e.setTextSize(SuiteStyle.SP_BODY);
+        e.setTypeface(SourceSuiteUi.TEXT);
+        e.setPadding(dp(14), dp(12), dp(14), dp(12));
         e.setContentDescription(label);
         if (password) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         parent.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -4036,16 +4124,16 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(title);
         t.setTextColor(th.dialogAccent);
-        t.setTypeface(serifSC);
-        t.setTextSize(20);
-        t.setLetterSpacing(0.03f);
+        t.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style
+        t.setTextSize(SuiteStyle.SP_HEADING);
+        t.setLetterSpacing(SuiteStyle.LS_HEADING);
         t.setPadding(0, dp(22), 0, dp(4));
         t.setAccessibilityHeading(true);
         t.setTag(SECTION_TAG);   // v0.8.3: Settings search groups options by section
         parent.addView(t);
         View line = new View(this);
         line.setTag(SECTION_LINE_TAG);
-        line.setBackgroundColor(Color.argb(90, 212, 175, 55));
+        line.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{SuiteStyle.GOLD_TRIM[0], SuiteStyle.GOLD_TRIM[1], SuiteStyle.GOLD_TRIM[2], 0x008F6B24}));   // v0.8.6 gold hairline
         parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
         return t;
     }

@@ -25,6 +25,8 @@ import android.widget.TextView;
  * It drives: the undarkened shared wallpaper wash, the detailed luminous border, the full-screen window helper,
  * the bottom past-messages bar plus an overlay with a close (✕) button, the Search header above Settings,
  * and non-blocking action pop-ups (Save, Delete, Download, Copy, Open...).
+ * v0.8.6: Apple-style finish for the whole suite: humanist sans-serif type (appleFonts walks any view tree), pill buttons
+ * (22 dp), 18-20 dp cards/panels, and the anti-aliased multi-stop metallic gold trim (GoldTrim) on every border.
  */
 public final class SourceSuiteUi {
     private SourceSuiteUi() {}
@@ -40,10 +42,12 @@ public final class SourceSuiteUi {
     /** Never darken the shared wallpaper: overlays are fully transparent (alpha 0). */
     public static int wallpaperWash() { return Color.TRANSPARENT; }
 
-    /** Detailed luminous border: outer gold rim, soft glow band, inner peach hairline. Stroke-only, anti-aliased by GradientDrawable. */
+    /**
+     * Detailed luminous border: v0.8.6 metallic gold trim (multi-stop gradient stroke with inner highlight), soft glow band,
+     * inner peach hairline. Stroke-only and anti-aliased at full density.
+     */
     public static Drawable border(float dens, float radiusDp) {
-        GradientDrawable outer = new GradientDrawable();
-        outer.setColor(Color.TRANSPARENT); outer.setCornerRadius(dp(dens, radiusDp)); outer.setStroke(Math.max(2, dp(dens, 1.6f)), GOLD);
+        Drawable outer = new GoldTrim(dens, new int[]{Color.TRANSPARENT}, radiusDp, SuiteStyle.TRIM_DP);
         GradientDrawable glow = new GradientDrawable();
         glow.setColor(Color.TRANSPARENT); glow.setCornerRadius(dp(dens, Math.max(0, radiusDp - 2))); glow.setStroke(Math.max(2, dp(dens, 2.5f)), Color.argb(70, 255, 236, 190));
         GradientDrawable inner = new GradientDrawable();
@@ -70,12 +74,11 @@ public final class SourceSuiteUi {
         t.setText(text);
         t.setTextSize(15);
         t.setTextColor(color);
-        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        t.setTypeface(Typeface.create(SuiteStyle.FONT_MEDIUM, Typeface.NORMAL));
+        t.setLetterSpacing(SuiteStyle.LS_BUTTON);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(dens, 16), dp(dens, 8), dp(dens, 16), dp(dens, 8));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.argb(150, 255, 255, 255)); g.setCornerRadius(dp(dens, 20)); g.setStroke(Math.max(1, dp(dens, 1)), GOLD);
-        t.setBackground(g);
+        t.setPadding(dp(dens, 18), dp(dens, 9), dp(dens, 18), dp(dens, 9));
+        t.setBackground(GoldTrim.pressable(dens, new int[]{Color.argb(170, 255, 255, 255)}, SuiteStyle.RADIUS_BUTTON, SuiteStyle.TRIM_THIN_DP));   // v0.8.6 pill + gold trim
         t.setClickable(true); t.setFocusable(true);
         return t;
     }
@@ -108,7 +111,8 @@ public final class SourceSuiteUi {
         t.setText("\uD83D\uDD0E  Search");
         t.setTextSize(17);
         t.setTextColor(color);
-        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        t.setTypeface(Typeface.create(SuiteStyle.FONT_MEDIUM, Typeface.NORMAL));
+        t.setLetterSpacing(SuiteStyle.LS_HEADING);
         t.setPadding(0, dp(dens, 10), 0, dp(dens, 2));
         t.setAccessibilityHeading(true);
         return t;
@@ -126,13 +130,12 @@ public final class SourceSuiteUi {
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(dp(dens, 16), dp(dens, 10), dp(dens, 10), dp(dens, 10));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{Color.argb(245, 255, 250, 240), Color.argb(245, 255, 226, 206)});
-        bg.setCornerRadius(dp(dens, 18)); bg.setStroke(Math.max(2, dp(dens, 1.5f)), GOLD);
-        card.setBackground(bg);
+        card.setBackground(new GoldTrim(dens, new int[]{Color.argb(245, 255, 250, 240), Color.argb(245, 255, 226, 206)}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));   // v0.8.6
         card.setElevation(dp(dens, 8));
         TextView m = new TextView(a);
         m.setText(message);
         m.setTextSize(15);
+        m.setTypeface(Typeface.create(SuiteStyle.FONT_TEXT, Typeface.NORMAL));
         m.setTextColor(Color.rgb(60, 40, 30));
         card.addView(m, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         final PopupWindow pw = new PopupWindow(card, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false);
@@ -155,5 +158,33 @@ public final class SourceSuiteUi {
         card.addView(x, xl);
         try { pw.showAtLocation(anchor, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, dp(dens, 96)); } catch (RuntimeException e) { return; }
         new Handler(Looper.getMainLooper()).postDelayed(() -> { try { if (pw.isShowing()) pw.dismiss(); } catch (RuntimeException ignored) {} }, 5000);
+    }
+
+    /**
+     * v0.8.6 Apple-style type for a whole view tree: every TextView/Button/EditText still on the plain system face moves to
+     * the humanist sans-serif (bold becomes the medium weight, the way SF Pro uses Semibold rather than heavy bold).
+     * Brand faces (the script logo, glyph initials) are left alone. Cheap and idempotent, so it can run on every layout pass.
+     */
+    public static void appleFonts(View v) {
+        if (v == null) return;
+        if (v instanceof TextView) {
+            TextView t = (TextView) v;
+            Typeface tf = t.getTypeface();
+            if (tf == null || tf == Typeface.DEFAULT || tf == Typeface.SANS_SERIF) t.setTypeface(TEXT);
+            else if (tf == Typeface.DEFAULT_BOLD) t.setTypeface(MEDIUM);
+            else if (tf == Typeface.SERIF && !(v instanceof android.widget.EditText)) t.setTypeface(MEDIUM);
+        }
+        if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) appleFonts(g.getChildAt(i)); }
+    }
+
+    public static final Typeface TEXT = Typeface.create(SuiteStyle.FONT_TEXT, Typeface.NORMAL);
+    public static final Typeface MEDIUM = Typeface.create(SuiteStyle.FONT_MEDIUM, Typeface.NORMAL);
+    public static final Typeface LIGHT = Typeface.create(SuiteStyle.FONT_LIGHT, Typeface.NORMAL);
+
+    /** Keeps a window's views on the Apple-style faces as they are added (dialogs, the main screen, floating windows). */
+    public static void keepAppleFonts(final View root) {
+        if (root == null) return;
+        appleFonts(root);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> appleFonts(root));
     }
 }
