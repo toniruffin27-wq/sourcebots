@@ -27,7 +27,7 @@ jobs:
         env:
           NEEDS_NDK: "false"
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1" > /dev/null
-      - name: Unit tests (parsing, verification, diff, sealed box, hands, schedules, share, brain pill, open dialogue, floating windows, helper bubble, what works page, secure hand-over, payments, rundown, hand-off, Source Voice, smooth voice text, Apple-style gold trim tokens, build policy, filter integrity, build guard)
+      - name: Unit tests (parsing, verification, diff, sealed box, hands, schedules, share, brain pill, open dialogue, floating windows, helper bubble, what works page, secure hand-over, payments, rundown, hand-off, Source Voice, smooth voice text, Apple-style gold trim tokens, build policy, filter integrity, build guard, bot runtime, runtime HTTP API, app lock session)
         run: |
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/SealedBox.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/ShareLogic.java app/src/main/java/com/sourcebots/app/BrainCycle.java app/src/main/java/com/sourcebots/app/ModelCycle.java tests/ModelCycleTest.java tests/ShareLogicTest.java tests/BrainCycleTest.java tests/BuildLogicTest.java tests/BuildGuardTest.java tests/UpdateLogicTest.java tests/HandsLogicTest.java tests/SchedLogicTest.java
           java -cp /tmp/ut com.sourcebots.app.BuildLogicTest
@@ -70,6 +70,9 @@ jobs:
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/BuildPolicy.java app/src/main/java/com/sourcebots/app/Actions.java tests/BuildPolicyTest.java tests/FilterIntegrityTest.java
           java -cp /tmp/ut com.sourcebots.app.BuildPolicyTest
           java -cp /tmp/ut com.sourcebots.app.FilterIntegrityTest
+          javac -d /tmp/ut -cp /tmp/ut:/tmp/json.jar app/src/main/java/com/sourcebots/app/BotRuntime.java app/src/main/java/com/sourcebots/app/BotHttpServer.java app/src/main/java/com/sourcebots/app/LockSession.java tests/BotRuntimeTest.java tests/BotHttpServerTest.java
+          java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.BotRuntimeTest
+          java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.BotHttpServerTest
       - name: Signing key from secrets
         env:
           KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}

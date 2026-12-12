@@ -155,6 +155,7 @@ public class MainActivity extends Activity {
         store = new Store(getFilesDir());
         biz = new Biz(getFilesDir());
         conns = new ConnRun(getFilesDir(), prefs);
+        RuntimeHost.start(this, prefs, store.bots);   // v0.8.9 bot runtime + 127.0.0.1 API (no delete, async turns, memory, schedules)
         ReminderReceiver.scheduleAll(this, biz);
         current = store.bot(prefs.getString("currentBot", ""));
         if (current == null && !store.bots.isEmpty()) current = store.bots.get(0);
@@ -169,7 +170,7 @@ public class MainActivity extends Activity {
         pendingOpenCall = getIntent().getBooleanExtra("openCall", false);
         CallService.listener = callListener;
         Sched.onChange = () -> ui.post(this::schedChanged);
-        if (sSkipLockOnce) { sSkipLockOnce = false; hideLock(); } else showLock();
+        if (sSkipLockOnce) { sSkipLockOnce = false; hideLock(); } else if (LockSession.isUnlocked()) unlocked(); else showLock();   // v0.8.9: code only on a cold start
     }
 
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("screen", screen); }
@@ -194,17 +195,17 @@ public class MainActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
-        if (!locked && stoppedAt > 0 && android.os.SystemClock.elapsedRealtime() - stoppedAt >= 30_000L) showLock();
+        LockSession.onActivityResumed();   // v0.8.9: switching apps, Home, screen timeout or DeX/Multi-Window never asks for the code again
     }
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
-        if (i.getStringExtra("reminder") != null) { pendingReminder = i.getStringExtra("reminder"); showLock(); }
-        if (i.getStringExtra("schedBot") != null) { pendingSchedBot = i.getStringExtra("schedBot"); showLock(); }
-        if (i.getBooleanExtra("openPayments", false)) { pendingPayments = true; showLock(); }   // v0.7.7: payments open only after the app lock
-        if (takeShare(i)) showLock();   // shared text always goes through the app lock first
-        if (takeHandoff(i)) showLock();   // v0.7.9: a Great Source hand-off also waits for the app lock
+        if (i.getStringExtra("reminder") != null) { pendingReminder = i.getStringExtra("reminder"); lockOrRun(); }
+        if (i.getStringExtra("schedBot") != null) { pendingSchedBot = i.getStringExtra("schedBot"); lockOrRun(); }
+        if (i.getBooleanExtra("openPayments", false)) { pendingPayments = true; lockOrRun(); }   // v0.7.7: payments open only after the app lock
+        if (takeShare(i)) lockOrRun();   // shared text always goes through the app lock first
+        if (takeHandoff(i)) lockOrRun();   // v0.7.9: a Great Source hand-off also waits for the app lock
         if (i.getBooleanExtra("openCall", false)) { pendingOpenCall = true; if (!locked) unlockedCall(); }
     }
 
@@ -501,7 +502,11 @@ public class MainActivity extends Activity {
         locked = false;
     }
 
+    /** v0.8.9: an intent arriving while this process is already unlocked runs right away; only a locked process shows the code. */
+    private void lockOrRun() { if (LockSession.isUnlocked()) unlocked(); else showLock(); }
+
     private void unlocked() {
+        LockSession.markUnlocked();
         hideLock();
         unlockedCall();
         offerShare();
@@ -3048,8 +3053,11 @@ public class MainActivity extends Activity {
         voiceBg.execute(() -> { SourceVoice.forget(); final boolean up = SourceVoice.available(); ui.post(() -> nvStatus.setText(up ? "\u2713 Source Voice is running (" + SourceVoice.engine() + ")" : "\u2717 Source Voice isn't running. Android's voice is used until it is.")); });
         addBtn(box, "Choose a Source Voice voice\u2026", v -> pickNeuralVoice(nvShow));
         addBtn(box, "Set up Source Voice in Termux", v -> saveSourceVoice());
+        section(box, "Bot runtime");   // v0.8.9
+        box.addView(dialogTextSmall(RuntimeHost.summary() + ". Local apps such as Termux can create bots, send prompts, read transcripts and schedule wake-ups. Bots are permanent there."));
+        addBtn(box, "Copy runtime API token", v -> { ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("SourceBots runtime token", RuntimeHost.token(prefs))); toast("Token copied"); });
         section(box, "App lock");
-        box.addView(dialogTextSmall("SourceBots asks for your code when it opens and after 30 seconds in the background."));
+        box.addView(dialogTextSmall("SourceBots asks for your code only when it starts fresh. Switching apps, Home, screen timeout and DeX or Multi-Window never ask again."));
         Button cc = goldButton("Change code");
         cc.setAllCaps(false);
         cc.setContentDescription("Change the app lock code. Asks for the current code first.");

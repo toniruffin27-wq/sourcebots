@@ -110,7 +110,19 @@ final class Brain {
         String m = modeFor(p, bot);
         system = VaultStore.guard(p, system); user = VaultStore.guard(p, user);   // v0.7.6: placeholders only, never saved values
         JSONArray msgs = new JSONArray().put(new JSONObject().put("role", "system").put("content", system)).put(new JSONObject().put("role", "user").put("content", user));
-        if ("tablet".equals(m) || "sevz".equals(m)) { lastBrain = LocalLlm.LABEL; return LocalLlm.chat(msgs, 200); }
+        return completeMsgs(p, bot, m, msgs, 300, 200);
+    }
+
+    /** v0.8.9: multi-turn chat for the bot runtime (description as system prompt, budgeted transcript), same brain rules as complete. */
+    static String converse(SharedPreferences p, Store.Bot bot, String system, List<String[]> turns) throws Exception {
+        String m = modeFor(p, bot);
+        JSONArray msgs = new JSONArray().put(new JSONObject().put("role", "system").put("content", VaultStore.guard(p, system)));
+        for (String[] t : turns) msgs.put(new JSONObject().put("role", "assistant".equals(t[0]) ? "assistant" : "user").put("content", VaultStore.guard(p, t[1])));
+        return completeMsgs(p, bot, m, msgs, 800, 400);
+    }
+
+    private static String completeMsgs(SharedPreferences p, Store.Bot bot, String m, JSONArray msgs, int cloudMax, int localMax) throws Exception {
+        if ("tablet".equals(m) || "sevz".equals(m)) { lastBrain = LocalLlm.LABEL; return LocalLlm.chat(msgs, localMax); }
         String key = KeyBox.get(p);
         String model = FreeModels.resolve(p, p.getString("model", DEFAULT_MODEL), false);
         String why = BuildLogic.refuseModel(model, "paid".equals(m));
@@ -120,7 +132,7 @@ final class Brain {
         // v0.8.5: a busy (429/5xx) free model moves on to the next free model; the tablet brain only answers when all of them fail
         final String keyF = key, urlF = base + "/chat/completions"; final JSONArray msgsF = msgs;
         ModelCycle.Outcome o = ModelCycle.run(ModelCycle.order(model, FreeModels.pool(p), false, java.util.Collections.<String>emptySet()),
-                mm -> AiHttp.checked(AiHttp.post(urlF, keyF, new JSONObject().put("model", mm).put("messages", msgsF).put("max_tokens", 300), 90000)));
+                mm -> AiHttp.checked(AiHttp.post(urlF, keyF, new JSONObject().put("model", mm).put("messages", msgsF).put("max_tokens", cloudMax), 90000)));
         if (o.unreachable) return local(msgs, "offline");
         if (o.exhausted) return local(msgs, "all " + o.tried.size() + " free models busy or rate-limited");
         int code = o.reply.code; String text = o.reply.text; model = o.model;
