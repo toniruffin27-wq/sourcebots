@@ -247,7 +247,7 @@ final class PayRun {
             Intent open = new Intent(c, MainActivity.class).putExtra("openPayments", true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent pi = PendingIntent.getActivity(c, ("payn" + r.id).hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification.Builder b = new Notification.Builder(c, CH).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title)
+            Notification.Builder b = new Notification.Builder(c, CH).setSmallIcon(R.drawable.ic_notify).setContentTitle(title)
                     .setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(pi).setAutoCancel(true);
             if (Build.VERSION.SDK_INT >= 31) b.setVisibility(Notification.VISIBILITY_PRIVATE);
             nm.notify(("payn" + r.id).hashCode(), b.build());

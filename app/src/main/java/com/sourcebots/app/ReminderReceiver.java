@@ -32,7 +32,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi = PendingIntent.getActivity(ctx, r.optString("id").hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String body = r.optString("text").isEmpty() ? "Tap to open SourceBots" : "Tap, enter your code, and the draft opens: " + r.optString("text");
-        Notification n = new Notification.Builder(ctx, CH).setSmallIcon(android.R.drawable.ic_popup_reminder)
+        Notification n = new Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle(r.optString("title")).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body))
                 .setContentIntent(pi).setAutoCancel(true).build();
         try { nm.notify(r.optString("id").hashCode(), n); } catch (SecurityException ignored) {}
@@ -78,7 +78,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         Intent open = new Intent(ctx, MainActivity.class).putExtra("report", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi = PendingIntent.getActivity(ctx, 4243, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String first = r.split("\n")[0];
-        Notification n = new Notification.Builder(ctx, "daily").setSmallIcon(android.R.drawable.ic_menu_agenda)
+        Notification n = new Notification.Builder(ctx, "daily").setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("SourceBots today").setContentText(first).setContentIntent(pi).setAutoCancel(true).build();
         try { nm.notify(4243, n); } catch (SecurityException ignored) {}
     }

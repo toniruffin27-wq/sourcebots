@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v0.8.10 Part 9: SourceSuite emblem, pure vector (sharp at 4K/5K), champagne-gold trim on warm peach -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
+    <path android:pathData="M48,4a44,44 0,1 1,0 88a44,44 0,1 1,0 -88z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="48" android:centerY="40" android:gradientRadius="48"
+                android:startColor="#FFFFE5D4" android:centerColor="#FFFFD8BE" android:endColor="#FFFAD6A0"/>
+        </aapt:attr>
+    </path>
+    <path android:strokeWidth="3" android:fillColor="#00000000" android:pathData="M48,6a42,42 0,1 1,0 84a42,42 0,1 1,0 -84z">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="10" android:startY="10" android:endX="86" android:endY="86">
+                <item android:offset="0" android:color="#FFFFF2B2"/>
+                <item android:offset="0.35" android:color="#FFE6BE68"/>
+                <item android:offset="0.7" android:color="#FFC89B3C"/>
+                <item android:offset="1" android:color="#FF8F6B24"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M24,62L28,34L38,46L48,28L58,46L68,34L72,62Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="48" android:startY="28" android:endX="48" android:endY="62">
+                <item android:offset="0" android:color="#FFFFF2B2"/>
+                <item android:offset="0.5" android:color="#FFE6BE68"/>
+                <item android:offset="1" android:color="#FFC89B3C"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FF8F6B24" android:pathData="M24,64h48v5h-48z"/>
+    <path android:fillColor="#FFFFFDF8" android:pathData="M48,40m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0"/>
+</vector>

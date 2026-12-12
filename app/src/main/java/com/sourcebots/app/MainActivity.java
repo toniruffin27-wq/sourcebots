@@ -667,11 +667,11 @@ public class MainActivity extends Activity {
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
         input.setTextSize(15);
         inputBar.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        ImageButton call = barButton(android.R.drawable.ic_menu_call, "Open dialogue: a voice call with this bot", v -> { haptic(v); startCall(); });   // v0.7.2
+        ImageButton call = barButton(R.drawable.ic_call, "Open dialogue: a voice call with this bot", v -> { haptic(v); startCall(); });   // v0.7.2
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(36), dp(44));
         cp.leftMargin = dp(2);
         inputBar.addView(call, cp);
-        ImageButton mic = barButton(android.R.drawable.ic_btn_speak_now, "Voice input", v -> startVoice());
+        ImageButton mic = barButton(R.drawable.ic_mic, "Voice input", v -> startVoice());
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(36), dp(44));
         mp.leftMargin = dp(2);
         inputBar.addView(mic, mp);
@@ -3896,10 +3896,10 @@ public class MainActivity extends Activity {
     private ImageButton barButton(int icon, String desc, View.OnClickListener l) {
         ImageButton b = new ImageButton(this);
         b.setImageResource(icon);
-        b.setBackgroundColor(Color.TRANSPARENT);
+        b.setBackgroundResource(R.drawable.ripple_gold);   // v0.8.10 Part 9: tactile gold ripple
         b.setColorFilter(th.icon);
         b.setContentDescription(desc);
-        b.setOnClickListener(l);
+        b.setOnClickListener(v -> { haptic(v); if (l != null) l.onClick(v); });   // v0.8.10 Part 9: haptic tap on every bar icon
         b.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(44)));
         return b;
     }

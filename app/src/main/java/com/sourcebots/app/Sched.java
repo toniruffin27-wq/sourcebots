@@ -323,7 +323,7 @@ final class Sched {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent pi = PendingIntent.getActivity(app, job.id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             String title = (job.name.isEmpty() ? "Scheduled job" : job.name) + " \u00b7 " + bot.name + (failed ? " (problem)" : "");
-            Notification n = new Notification.Builder(app, CH).setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle(title)
+            Notification n = new Notification.Builder(app, CH).setSmallIcon(R.drawable.ic_notify).setContentTitle(title)
                     .setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(pi).setAutoCancel(true).build();
             nm.notify(job.id.hashCode(), n);
         } catch (SecurityException ignored) {} catch (Exception ignored) {}

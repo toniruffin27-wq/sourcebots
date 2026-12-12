@@ -157,8 +157,8 @@ public class CallService extends Service {
         String what = muted ? "Muted" : label(state);
         Notification.Builder b = new Notification.Builder(this, CHANNEL);
         Notification pub = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("SourceBots call in progress").build();
-        return b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setSmallIcon(R.drawable.ic_notify).setContentTitle("SourceBots call in progress").build();
+        return b.setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("Call with " + (botName.isEmpty() ? "your bot" : botName))
                 .setContentText(what + " \u00B7 the microphone is on")
                 .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(true).setWhen(startedAt).setUsesChronometer(true)
