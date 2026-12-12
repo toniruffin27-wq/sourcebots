@@ -193,6 +193,16 @@ final class BuildLogic {
                 if (!now.isEmpty()) throw new IllegalArgumentException("AndroidManifest.xml declares " + now.iterator().next() + (now.size() > 1 ? " (and " + (now.size() - 1) + " more)" : "") + " but no such class exists. Add it with '=== NEWFILE: path/Class.java' ... '=== END', or remove it from the manifest.");
             }
         }
+        // v0.8.8: build guard (Swift/Kotlin/Java escapes, brackets, Robolectric/Gradle/CI set-ups, workflow YAML, XML, placeholders, duplicates)
+        BuildGuard.Result guard = BuildGuard.inspect(changed, orig, result);
+        if (!guard.errors.isEmpty()) throw new IllegalArgumentException(BuildGuard.errorText(guard.errors));
+        changed.putAll(guard.fixed);
+        if (!guard.fixes.isEmpty() || !guard.warnings.isEmpty()) {
+            StringBuilder note = new StringBuilder();
+            if (!guard.fixes.isEmpty()) { note.append("\n\nSourceBots repaired ").append(guard.fixes.size()).append(guard.fixes.size() == 1 ? " thing" : " things").append(" that would have broken the build:"); for (String f : guard.fixes) note.append("\n- ").append(f); }
+            if (!guard.warnings.isEmpty()) { note.append("\n\nCheck before you build:"); for (String w : guard.warnings) note.append("\n- ").append(w); }
+            plan.summary += note;
+        }
         return changed;
     }
 

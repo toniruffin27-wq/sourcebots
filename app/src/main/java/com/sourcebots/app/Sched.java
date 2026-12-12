@@ -331,7 +331,7 @@ final class Sched {
 
     private static void loadKnowledge(Context app) {
         StringBuilder kb = new StringBuilder();
-        for (String kf : new String[]{"00-GSAI-and-Sevz-INDEX.md", "01-GitHub-repos-and-builds.md"}) {
+        for (String kf : new String[]{"00-GSAI-and-Sevz-INDEX.md", "01-GitHub-repos-and-builds.md", "02-Build-guardrails.md"}) {
             try (java.io.InputStream in = app.getAssets().open("knowledge/" + kf)) { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); Installer.copy(in, o); kb.append(o.toString("UTF-8")).append("\n"); } catch (Exception ignored) {}
         }
         Brain.knowledge = kb.toString();

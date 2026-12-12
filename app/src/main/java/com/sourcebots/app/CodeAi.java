@@ -36,7 +36,7 @@ final class CodeAi {
             + "Make the complete change she asks for, and match the project's language and build setup unless she asks for another. "
             + "Never put real keys, passwords or tokens in code (use placeholders or build secrets) and never change signing files, keystores or the Gradle wrapper scripts. "
             + "Do not change versionCode or versionName; SourceBots bumps them. Keep the app's look and features unless she asks otherwise. "
-            + "Never mention any AI model or AI vendor by name in the app's text unless she asks for it.";
+            + "Never mention any AI model or AI vendor by name in the app's text unless she asks for it. " + BuildGuard.RULES;
 
     static final String PICK =
             "\n\nStep 1. Below is the list of files in the repo and her request. Reply with ONLY one line:\nFILES: path1, path2, ...\n"
