@@ -6,8 +6,8 @@ android {
         applicationId 'com.sourcebots.app'
         minSdk 29
         targetSdk 34
-        versionCode 31
-        versionName '0.8.11'
+        versionCode 32
+        versionName '0.8.12'
         buildConfigField 'boolean', 'TEST_HOOKS', project.hasProperty('testHooks') ? 'true' : 'false'
     }
     signingConfigs {
