@@ -36,7 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/ut
-          curl -fsSL -o /tmp/json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          if [ -f tests/libs/json-20240303.jar ]; then cp tests/libs/json-20240303.jar /tmp/json.jar; else curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o /tmp/json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar; fi
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/SealedBox.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/ShareLogic.java app/src/main/java/com/sourcebots/app/BrainCycle.java app/src/main/java/com/sourcebots/app/ModelCycle.java tests/ModelCycleTest.java tests/ShareLogicTest.java tests/BrainCycleTest.java tests/BuildLogicTest.java tests/BuildGuardTest.java tests/UpdateLogicTest.java tests/HandsLogicTest.java tests/SchedLogicTest.java
           java -cp /tmp/ut com.sourcebots.app.BuildLogicTest
           java -cp /tmp/ut com.sourcebots.app.BuildGuardTest
