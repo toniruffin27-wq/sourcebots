@@ -157,7 +157,6 @@ final class PayUi {
                 a.ui.post(() -> { if (why != null) a.notDone(why); else then.ok(p); });
             });
         }));
-        if (d.getWindow() != null) d.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
     }
 
     private void setPin(final String current) {
@@ -178,6 +177,5 @@ final class PayUi {
                 a.ui.post(() -> { if (fe != null) a.notDone(fe); else { log(current == null ? "Payment PIN set" : "Payment PIN changed"); a.toast("Saved"); show(); } });
             });
         }));
-        if (d.getWindow() != null) d.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
     }
 }

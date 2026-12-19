@@ -23,6 +23,7 @@ jobs:
       - name: Validate Gradle wrapper
         run: |
           set -euo pipefail
+          chmod +x ./gradlew
           ./gradlew --version
       - name: Check for required files
         run: |

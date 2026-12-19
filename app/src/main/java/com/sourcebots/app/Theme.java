@@ -3,17 +3,17 @@ package com.sourcebots.app;
 import android.graphics.Color;
 
 /**
- * Colour palettes. v0.7: every screen and dialog wears Great Source AI's lock-screen background (sky blue to warm amber by day,
- * charcoal by night) with a light-peach bottom stop added to that colour spectrum. Text colours were darkened/checked against it.
+ * v0.8.13 Unified Bold Color Grade shared across SEVZ, SourceBots, and Great Source AI:
+ * Deep blue (#0D2B6B -> #1B4FBF) -> luminous sky (#4B8DF0 -> #8EC0FA) -> off-white (#FAF7F2)
+ * -> bold warm peach (#FFAD7A -> #FF945E), woven with rich metallic gold (#E8B949 / #D49B2A).
+ * SourceBots stays unmistakably distinct through its geometric/monospace bento command-deck layout and hexagonal icons.
  */
 public final class Theme {
     public final boolean night;
     // backdrop
     public final int baseTop, baseBottom, hazeA, hazeB, starA, starB, lineRgb;
-    /** v0.7: the whole background spectrum (top to bottom) and where each colour sits; baseTop/baseBottom are its two ends. */
     public final int[] sky;
     public final float[] skyPos;
-    /** Soft wash over the spectrum behind dialog text, and the navigation bar colour. */
     public final int dialogScrim, navBar;
     public final float geoAlpha, motifAlpha, lockAlpha;
     // chrome
@@ -24,7 +24,7 @@ public final class Theme {
     public final int userA, userB, userStroke, userText;
     public final float userStrokeDp;
     public final int sysBg, sysStroke, sysText;
-    public final int meta; // badges/links under bubbles
+    public final int meta;
     // dialogs
     public final int dialogBg, dialogText, dialogAccent;
     // logo gradient
@@ -36,45 +36,47 @@ public final class Theme {
     private Theme(boolean night) {
         this.night = night;
         if (!night) {
-            // Great Source AI lock-screen day sky (#7EC8F0 to #FAD6A0) plus a light-peach finish (#FFD8BE to #FFE5D4)
-            sky = new int[]{c("#7EC8F0"), c("#FAD6A0"), c("#FFD8BE"), c("#FFE5D4")}; skyPos = new float[]{0f, 0.5f, 0.82f, 1f};
-            baseTop = sky[0]; baseBottom = sky[3];
-            hazeA = Color.argb(50, 255, 255, 255); hazeB = Color.argb(40, 255, 214, 160);
-            dialogScrim = c("#B8FFFDF8"); navBar = c("#FFE5D4");
-            starA = Color.rgb(201, 161, 59); starB = Color.rgb(226, 194, 122);
-            lineRgb = 0xA8842A; geoAlpha = 0.11f; motifAlpha = 0.13f; lockAlpha = 0.30f;
-            headerBg = c("#F2FFFDF8"); inputBarBg = c("#F2FFFDF8"); fieldBg = c("#FFFFFFFF"); fieldStroke = c("#D4AF37");
-            fieldText = c("#2A1A04"); hint = c("#4A3A22"); icon = c("#5C4108"); divider = 0xD4AF37; statusBar = c("#7EC8F0");   // text on the sky: 5.2 to 14 : 1
-            lightStatusIcons = true;
-            asstA = c("#E6C46A"); asstB = c("#CFA845"); asstStroke = c("#A8842A"); asstText = c("#2A1A04");   // 10.0 / 7.5 : 1
-            userA = c("#FBF0D4"); userB = c("#F3E2B3"); userStroke = c("#B8902E"); userText = c("#3B2707");   // 12.5 / 11.1 : 1
-            userStrokeDp = 1.5f;
-            sysBg = c("#FFF4F0"); sysStroke = c("#C0503A"); sysText = c("#8A2412");                          // 8.3 : 1
-            meta = c("#4A3A22");
-            dialogBg = c("#FFFDF8"); dialogText = c("#2A1A04"); dialogAccent = c("#5C4108");
-            logo = new int[]{c("#E9CF83"), c("#D4AF37"), c("#9A741E"), c("#6E5210")};
-            chartPanel = c("#CCFFFDF8"); chartAxis = c("#7A5A12"); chartText = c("#2A1A04");
-            chartSeries = new int[]{c("#9A741E"), c("#3B2707"), c("#C9A13B"), c("#6E5210"), c("#B5651D"), c("#5B6B2E")};
-        } else {
-            // Great Source AI lock-screen night (#1C1C20 to #0A0A0C) with a dim peach glow along the bottom edge (light text stays 5.7 : 1 or better)
-            sky = new int[]{c("#1C1C20"), c("#0A0A0C"), c("#3B3330")}; skyPos = new float[]{0f, 0.62f, 1f};
-            baseTop = sky[0]; baseBottom = sky[2];
-            hazeA = Color.argb(40, 40, 40, 50); hazeB = Color.argb(30, 255, 216, 190);
-            dialogScrim = c("#8C000000"); navBar = c("#3B3330");
-            starA = Color.WHITE; starB = Color.rgb(200, 215, 255);
-            lineRgb = 0xD4AF37; geoAlpha = 0.07f; motifAlpha = 0.09f; lockAlpha = 0.25f;
-            headerBg = Color.argb(170, 0, 0, 0); inputBarBg = Color.argb(190, 0, 0, 0); fieldBg = c("#CC0A0F24"); fieldStroke = c("#D4AF37");
-            fieldText = Color.WHITE; hint = c("#B0B0B0"); icon = c("#D4AF37"); divider = 0xD4AF37; statusBar = c("#1C1C20");
+            // Bold unified gradient: deep blue -> luminous sky -> off-white -> bold warm peach
+            sky = new int[]{c("#1B4FBF"), c("#4B8DF0"), c("#8EC0FA"), c("#FAF7F2"), c("#FFAD7A"), c("#FF945E")};
+            skyPos = new float[]{0f, 0.22f, 0.44f, 0.64f, 0.84f, 1f};
+            baseTop = sky[0]; baseBottom = sky[sky.length - 1];
+            hazeA = Color.argb(46, 250, 247, 242); hazeB = Color.argb(58, 255, 173, 122);
+            dialogScrim = c("#B80D2B6B"); navBar = c("#FF945E");
+            starA = Color.rgb(232, 185, 73); starB = Color.rgb(255, 240, 184);
+            lineRgb = 0xD49B2A; geoAlpha = 0.14f; motifAlpha = 0.16f; lockAlpha = 0.34f;
+            headerBg = c("#E80D2B6B"); inputBarBg = c("#F2FAF7F2"); fieldBg = c("#FFFAF7F2"); fieldStroke = c("#D49B2A");
+            fieldText = c("#0D1E45"); hint = c("#354F7E"); icon = c("#E8B949"); divider = 0xD49B2A; statusBar = c("#0D2B6B");
             lightStatusIcons = false;
-            asstA = c("#7A5A12"); asstB = c("#94701E"); asstStroke = c("#D4AF37"); asstText = Color.WHITE;  // 6.4 / 4.6 : 1
-            userA = c("#CC0A0F24"); userB = c("#CC0A0F24"); userStroke = c("#D4AF37"); userText = Color.WHITE;
-            userStrokeDp = 1f;
-            sysBg = c("#CC000000"); sysStroke = c("#FF6B6B"); sysText = c("#FF8A8A");
-            meta = c("#D9C48A");
-            dialogBg = c("#F00B0B16"); dialogText = Color.WHITE; dialogAccent = c("#D4AF37");
-            logo = new int[]{c("#FFF8EC"), c("#FAEBC8"), c("#D4AF37"), c("#9A741E")};
-            chartPanel = c("#CC0A0F24"); chartAxis = c("#D9C48A"); chartText = Color.WHITE;
-            chartSeries = new int[]{c("#D4AF37"), c("#FFFFFF"), c("#F3D27A"), c("#B8902E"), c("#9FB7FF"), c("#E8A0FF")};
+            asstA = c("#F4FAF7F2"); asstB = c("#EBF2FC"); asstStroke = c("#D49B2A"); asstText = c("#0D1E45");
+            userA = c("#FFFAF7F2"); userB = c("#FFE3CE"); userStroke = c("#E8B949"); userText = c("#0D1E45");
+            userStrokeDp = 1.5f;
+            sysBg = c("#FFF1E6"); sysStroke = c("#D95338"); sysText = c("#8A2412");
+            meta = c("#1E3B70");
+            dialogBg = c("#FAF7F2"); dialogText = c("#0D1E45"); dialogAccent = c("#B57E16");
+            logo = new int[]{c("#FFF0B8"), c("#E8B949"), c("#D49B2A"), c("#9C6D18")};
+            chartPanel = c("#E0FAF7F2"); chartAxis = c("#0D2B6B"); chartText = c("#0D1E45");
+            chartSeries = new int[]{c("#1B4FBF"), c("#D49B2A"), c("#FF945E"), c("#4B8DF0"), c("#0D2B6B"), c("#E8B949")};
+        } else {
+            // Night mode on the same bold deep-blue -> luminous-blue -> warm peach-ember spectrum
+            sky = new int[]{c("#0D2B6B"), c("#14398C"), c("#1B4FBF"), c("#5E3528")};
+            skyPos = new float[]{0f, 0.34f, 0.72f, 1f};
+            baseTop = sky[0]; baseBottom = sky[sky.length - 1];
+            hazeA = Color.argb(40, 75, 141, 240); hazeB = Color.argb(48, 255, 148, 94);
+            dialogScrim = c("#A6081A42"); navBar = c("#5E3528");
+            starA = Color.rgb(255, 240, 184); starB = Color.rgb(142, 192, 250);
+            lineRgb = 0xE8B949; geoAlpha = 0.10f; motifAlpha = 0.12f; lockAlpha = 0.28f;
+            headerBg = c("#D90D2B6B"); inputBarBg = c("#E60A2052"); fieldBg = c("#CC0D2B6B"); fieldStroke = c("#E8B949");
+            fieldText = c("#FAF7F2"); hint = c("#B8D2F8"); icon = c("#E8B949"); divider = 0xE8B949; statusBar = c("#0D2B6B");
+            lightStatusIcons = false;
+            asstA = c("#D912337D"); asstB = c("#D90D2B6B"); asstStroke = c("#E8B949"); asstText = c("#FAF7F2");
+            userA = c("#D9204A9E"); userB = c("#D91B4FBF"); userStroke = c("#FFAD7A"); userText = c("#FAF7F2");
+            userStrokeDp = 1.5f;
+            sysBg = c("#CC2A1412"); sysStroke = c("#FF7A66"); sysText = c("#FFD2C9");
+            meta = c("#8EC0FA");
+            dialogBg = c("#F20D2B6B"); dialogText = c("#FAF7F2"); dialogAccent = c("#E8B949");
+            logo = new int[]{c("#FAF7F2"), c("#FFF0B8"), c("#E8B949"), c("#D49B2A")};
+            chartPanel = c("#CC0D2B6B"); chartAxis = c("#8EC0FA"); chartText = c("#FAF7F2");
+            chartSeries = new int[]{c("#E8B949"), c("#8EC0FA"), c("#FFAD7A"), c("#FAF7F2"), c("#4B8DF0"), c("#FF945E")};
         }
     }
 
@@ -83,7 +85,6 @@ public final class Theme {
     private static Theme light, dark;
     public static Theme get(boolean night) {
         if (night) { if (dark == null) dark = new Theme(true); return dark; }
-        if (light == null) light = new Theme(false);
-        return light;
+        if (light == null) light = new Theme(false); return light;
     }
 }

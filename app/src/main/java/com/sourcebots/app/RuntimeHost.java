@@ -25,6 +25,7 @@ final class RuntimeHost {
                     return Brain.converse(prefs, null, system, msgs);
                 }, cfg);
                 for (Store.Bot b : copies) if (!rt.wasDeleted(b.id)) rt.importBot(b.id, b.name, b.description);   // v0.8.11: a deleted bot never comes back
+                rt.setEventSink((type, payload) -> EcosystemBus.broadcast(app, type, payload));
                 rt.startScheduler(); runtime = rt;
                 BotHttpServer s = new BotHttpServer(rt, token(prefs)); port = s.start(BotHttpServer.DEFAULT_PORT); server = s;
             } catch (Throwable e) { error = String.valueOf(e.getMessage()); }

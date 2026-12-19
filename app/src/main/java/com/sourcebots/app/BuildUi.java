@@ -132,7 +132,7 @@ final class BuildUi {
             cb.setText((i + 1) + ". " + steps[i][0]);
             cb.setTextColor(a.th.dialogText);
             cb.setTextSize(14);
-            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(MainActivity.c("#D4AF37")));
+            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(MainActivity.c("#E8B949")));
             cb.setChecked(prefs.getBoolean(k, false));
             cb.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean(k, on).apply());
             box.addView(cb);
@@ -442,7 +442,84 @@ final class BuildUi {
                 final String pr = GitHub.progress(prefs, r.repo, run.id, !"success".equals(run.conclusion));
                 final GitHub.Run fin = run;
                 a.ui.post(() -> { st.setText(BuildLogic.runWords(fin.status, fin.conclusion)); steps.setText(pr); });
-                if (!"success".equals(run.conclusion)) { a.conns.log("GITHUB", null, "build " + r.repo, "failed run " + run.number, false); return; }
+                if (!"success".equals(run.conclusion)) {
+                    a.conns.log("GITHUB", null, "build " + r.repo, "failed run " + run.number + " -> starting Self-Healing CI", false);
+                    SelfHealingCi.Diagnosis diag = SelfHealingCi.diagnose(pr, 1);
+                    try { EcosystemBus.broadcast(a, EcosystemBusLogic.EVT_CI_STATUS, new JSONObject().put("repo", r.repo).put("run", run.number).put("status", "healing").put("diagnosis", diag.summary())); } catch (Exception ignored) {}
+                    boolean healed = false;
+                    String curSha = run.sha;
+                    for (int healTry = 1; healTry <= SelfHealingCi.DEFAULT_MAX_ATTEMPTS && !stop[0] && !healed; healTry++) {
+                        final int ht = healTry;
+                        say(st, "Self-Healing CI (" + ht + "/" + SelfHealingCi.DEFAULT_MAX_ATTEMPTS + "): " + diag.rootCause);
+                        try {
+                            String headSha = GitHub.headSha(prefs, r.repo);
+                            Map<String, String> repoFiles = new LinkedHashMap<>();
+                            for (String wf : new String[]{".github/workflows/build.yml", ".github/workflows/ci.yml"}) {
+                                String content = GitHub.file(prefs, r.repo, wf, headSha);
+                                if (content != null) repoFiles.put(wf, content);
+                            }
+                            if (!diag.file.isEmpty() && !repoFiles.containsKey(diag.file)) {
+                                String fc = GitHub.file(prefs, r.repo, diag.file, headSha);
+                                if (fc != null) repoFiles.put(diag.file, fc);
+                            }
+                            Map<String, String> fixes = SelfHealingCi.applyDeterministicFixes(repoFiles, diag);
+                            if (fixes.isEmpty() && KeyBox.hasSecret(prefs, CodeAi.S_KEY)) {
+                                String prompt = SelfHealingCi.repairPrompt("Fix CI failure in " + r.label, diag, pr, ht);
+                                List<String> paths = new ArrayList<>();
+                                for (GitHub.Entry e : GitHub.tree(prefs, r.repo, headSha)) if (BuildLogic.listable(e.path)) paths.add(e.path);
+                                BuildLogic.Plan pick = BuildLogic.parse(CodeAi.pickFiles(prefs, r.label, paths, prompt));
+                                Map<String, String> orig = new LinkedHashMap<>(repoFiles);
+                                for (String fp : pick.files) {
+                                    if (orig.size() >= CodeAi.MAX_FILES) break;
+                                    if (!orig.containsKey(fp)) { String txt = GitHub.file(prefs, r.repo, fp, headSha); if (txt != null) orig.put(fp, txt); }
+                                }
+                                BuildLogic.Plan plan = BuildLogic.parse(CodeAi.edits(prefs, r.label, orig, paths, prompt));
+                                Map<String, String> aiEdits = BuildLogic.check(plan, orig, paths);
+                                if (aiEdits != null && !aiEdits.isEmpty() && !BuildLogic.mentionsGrok(String.join("\n", aiEdits.values()))) {
+                                    fixes.putAll(aiEdits);
+                                }
+                            }
+                            if (fixes.isEmpty()) break;
+                            String gradle = fixes.containsKey("app/build.gradle") ? fixes.get("app/build.gradle") : GitHub.file(prefs, r.repo, "app/build.gradle", headSha);
+                            if (gradle != null) {
+                                Installer.Info instNow = Installer.installed(a.getPackageManager(), r.pkg);
+                                fixes.put("app/build.gradle", BuildLogic.bump(gradle, instNow == null ? 0 : instNow.vc));
+                            }
+                            curSha = GitHub.commit(prefs, r.repo, headSha, fixes, "Self-Healing CI fix #" + ht + ": " + oneLine(diag.rootCause, 65));
+                            a.conns.log("GITHUB", null, "self-heal " + r.repo, "attempt " + ht + " " + curSha.substring(0, 7), true);
+                            GitHub.Run retryRun = null;
+                            for (int w = 0; w < 30 && retryRun == null && !stop[0]; w++) {
+                                retryRun = GitHub.runFor(prefs, r.repo, curSha, GitHub.WORKFLOW);
+                                if (retryRun == null) Thread.sleep(4000);
+                            }
+                            if (retryRun == null) break;
+                            long t0 = System.currentTimeMillis();
+                            while (!stop[0] && !"completed".equals(retryRun.status) && System.currentTimeMillis() - t0 < 45 * 60_000L) {
+                                final String rw = "Self-Healing CI #" + ht + ": " + BuildLogic.runWords(retryRun.status, retryRun.conclusion);
+                                final String rpr = GitHub.progress(prefs, r.repo, retryRun.id, false);
+                                a.ui.post(() -> { st.setText(rw); steps.setText(rpr); });
+                                Thread.sleep(10_000);
+                                retryRun = GitHub.getRun(prefs, r.repo, retryRun.id);
+                            }
+                            if (stop[0]) return;
+                            run = retryRun;
+                            if ("success".equals(run.conclusion)) {
+                                healed = true;
+                                try { EcosystemBus.broadcast(a, EcosystemBusLogic.EVT_CI_HEALED, new JSONObject().put("repo", r.repo).put("run", run.number).put("attempts", ht)); } catch (Exception ignored) {}
+                            } else {
+                                String nextLog = GitHub.progress(prefs, r.repo, run.id, true);
+                                diag = SelfHealingCi.diagnose(nextLog, 1);
+                            }
+                        } catch (Exception healEx) {
+                            say(st, "Self-Healing CI stopped: " + MainActivity.errText(healEx));
+                            break;
+                        }
+                    }
+                    if (!healed) {
+                        say(st, "Refused broken build (Strict Rule #1): " + diag.summary());
+                        return;
+                    }
+                }
                 String vn = versionName != null ? versionName : BuildLogic.versionName(GitHub.file(prefs, r.repo, "app/build.gradle", run.sha));
                 String tag = BuildLogic.tag(vn, run.number);
                 say(st, "Build finished. Downloading " + tag + "\u2026");

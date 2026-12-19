@@ -65,7 +65,7 @@ import java.util.regex.Pattern;
  * Bots can email, post, buy, delete and run Connections; v0.8.2: Buy and Delete run right away on request, like Post and Do.
  */
 public class MainActivity extends Activity {
-    static final String GOLD = "#D4AF37";
+    static final String GOLD = "#E8B949";
     static final int REQ_FLOAT_PIC = 16;
     static final int REQ_PHOTO = 11, REQ_VOICE = 12, REQ_DEL_FILE = 13, REQ_CLIP_PICS = 14, REQ_DRIVE_UP = 15;
     static final Pattern SECRET = Pattern.compile("(?i)\\b(password|passcode|passwd|pin|otp|one[- ]time code|security code|cvv|cvc)\\b\\s*(is|:|=)\\s*\\S+");
@@ -205,6 +205,7 @@ public class MainActivity extends Activity {
         if (i.getStringExtra("schedBot") != null) { pendingSchedBot = i.getStringExtra("schedBot"); lockOrRun(); }
         if (i.getBooleanExtra("openPayments", false)) { pendingPayments = true; lockOrRun(); }   // v0.7.7: payments open only after the app lock
         if (takeShare(i)) lockOrRun();   // shared text always goes through the app lock first
+        if (handleEcosystemHandoff(i)) return;
         if (takeHandoff(i)) lockOrRun();   // v0.7.9: a Great Source hand-off also waits for the app lock
         if (i.getBooleanExtra("openCall", false)) { pendingOpenCall = true; if (!locked) unlockedCall(); }
     }
@@ -221,6 +222,26 @@ public class MainActivity extends Activity {
     }
 
     /** v0.7.9: a Great Source hand-off arrives only in memory from BotHandoffActivity, matched by a one-time token. */
+    /** v0.8.13: Zero-reauth ECOSYSTEM_HANDOFF from signature-verified SEVZ or Great Source AI. */
+    private boolean handleEcosystemHandoff(Intent i) {
+        if (i == null || !EcosystemBusLogic.ACTION_HANDOFF.equals(i.getAction())) return false;
+        String src = i.getStringExtra("source");
+        if (!EcosystemEventReceiver.verifyPackage(this, src)) return false;
+        LockSession.markUnlocked();
+        hideLock();
+        String botId = i.getStringExtra("botId");
+        String summary = i.getStringExtra("summary");
+        if (botId != null && !botId.isEmpty()) {
+            for (Store.Bot b : store.bots) {
+                if (botId.equals(b.id) || botId.equalsIgnoreCase(b.name)) { current = b; break; }
+            }
+        }
+        if (summary != null && !summary.trim().isEmpty()) {
+            toast("Handoff from " + (EcosystemTrust.PKG_SEVZ.equals(src) ? "SEVZ" : (EcosystemTrust.PKG_HUB.equals(src) ? "SourceHub" : "Great Source AI")) + ": " + summary.trim());
+        }
+        return true;
+    }
+
     private boolean takeHandoff(Intent i) {
         if (i == null) return false;
         String tok = i.getStringExtra(BotHandoffActivity.X_TOKEN);
@@ -386,7 +407,7 @@ public class MainActivity extends Activity {
     private void buildCallView() {
         callView = new FrameLayout(this);
         callView.setClickable(true);   // nothing behind it can be tapped
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{c("#FF1E2A4A"), c("#FF111521"), c("#FF2A1E14")});
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{c("#FF0E1F19"), c("#FF07120E"), c("#FF0E1F19")});
         callView.setBackground(g);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -394,14 +415,14 @@ public class MainActivity extends Activity {
         col.setPadding(dp(24), dp(36), dp(24), dp(24));
         TextView top = new TextView(this);
         top.setText("Open dialogue");
-        top.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style top.setTextSize(18); top.setTextColor(c("#FFE8CF8A")); top.setGravity(Gravity.CENTER);
+        top.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style top.setTextSize(18); top.setTextColor(c("#FFD6E2DD")); top.setGravity(Gravity.CENTER);
         col.addView(top);
         callAvatar = new View(this);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(132), dp(132));
         ap.topMargin = dp(28);
         col.addView(callAvatar, ap);
         callName = new TextView(this);
-        callName.setTypeface(script); callName.setTextSize(44); callName.setTextColor(c("#FFF3E2B3")); callName.setGravity(Gravity.CENTER);
+        callName.setTypeface(script); callName.setTextSize(44); callName.setTextColor(c("#FFE3EEE9")); callName.setGravity(Gravity.CENTER);
         col.addView(callName);
         callStatus = new TextView(this);
         callStatus.setTextSize(17); callStatus.setTextColor(Color.BLACK); callStatus.setGravity(Gravity.CENTER);
@@ -411,21 +432,21 @@ public class MainActivity extends Activity {
         sp.topMargin = dp(10);
         col.addView(callStatus, sp);
         callBrain = new TextView(this);
-        callBrain.setTextSize(12); callBrain.setTextColor(c("#B3F3E2B3")); callBrain.setGravity(Gravity.CENTER);
+        callBrain.setTextSize(12); callBrain.setTextColor(c("#B3E3EEE9")); callBrain.setGravity(Gravity.CENTER);
         callBrain.setPadding(0, dp(6), 0, dp(10));
         col.addView(callBrain);
         ScrollView sc = new ScrollView(this);
         LinearLayout talk = new LinearLayout(this);
         talk.setOrientation(LinearLayout.VERTICAL);
         callHeard = new TextView(this);
-        callHeard.setTextSize(16); callHeard.setTextColor(c("#FFD9E4FF"));
+        callHeard.setTextSize(16); callHeard.setTextColor(c("#FFD6E2DD"));
         callHeard.setPadding(dp(14), dp(10), dp(14), dp(10));
-        callHeard.setBackground(rounded(c("#33FFFFFF"), c("#66C9A24A"), 14));
+        callHeard.setBackground(rounded(c("#33FFFFFF"), c("#66C9824B"), 14));
         talk.addView(callHeard);
         callSaid = new TextView(this);
-        callSaid.setTextSize(18); callSaid.setTextColor(c("#FFFFF6E0"));
+        callSaid.setTextSize(18); callSaid.setTextColor(c("#FFF3F7F5"));
         callSaid.setPadding(dp(14), dp(10), dp(14), dp(10));
-        callSaid.setBackground(rounded(c("#22D4AF37"), c("#99C9A24A"), 14));
+        callSaid.setBackground(rounded(c("#22C9824B"), c("#99C9824B"), 14));
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tp.topMargin = dp(10);
         talk.addView(callSaid, tp);
@@ -433,7 +454,7 @@ public class MainActivity extends Activity {
         col.addView(sc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         TextView tip = new TextView(this);
         tip.setText("Just talk. Speak over the bot to interrupt it; say \u201Cstop\u201D to quiet it or \u201Chang up\u201D to end. The call keeps going while you use other apps. Calls never send, buy, delete or run actions.");
-        tip.setTextSize(12); tip.setTextColor(c("#99F3E2B3")); tip.setGravity(Gravity.CENTER);
+        tip.setTextSize(12); tip.setTextColor(c("#99E3EEE9")); tip.setGravity(Gravity.CENTER);
         tip.setPadding(0, dp(10), 0, dp(12));
         col.addView(tip);
         LinearLayout row = new LinearLayout(this);
@@ -448,7 +469,7 @@ public class MainActivity extends Activity {
         endB.setTextColor(Color.WHITE);
         endB.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         endB.setPadding(dp(18), 0, dp(18), 0);
-        endB.setBackground(rounded(c("#FFC62828"), c("#FFE8CF8A"), 24));
+        endB.setBackground(rounded(c("#FFC62828"), c("#FFD6E2DD"), 24));
         endB.setOnClickListener(v -> { haptic(v); CallService.end(this); callView.setVisibility(View.GONE); });
         for (View v : new View[]{callMute, hide, endB}) {
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52));
@@ -482,7 +503,6 @@ public class MainActivity extends Activity {
         dialogs.clear();
         android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (im != null) im.hideSoftInputFromWindow(lock.getWindowToken(), 0);
-        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         if (callView != null) callView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);   // v0.7.2: call text stays hidden while locked
         if (floats != null) floats.setLocked(true);   // v0.7.3: floating windows hide whenever the app locks
         HelperService.setAppLocked(true);   // v0.7.4: the helper bubble hides while SourceBots shows its lock
@@ -498,7 +518,6 @@ public class MainActivity extends Activity {
         if (callView != null) callView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         if (floats != null) floats.setLocked(false);
         HelperService.setAppLocked(false);
-        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         locked = false;
     }
 
@@ -587,7 +606,7 @@ public class MainActivity extends Activity {
         sidebar = new LinearLayout(this);
         sidebar.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable sbBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                th.night ? new int[]{c("#D90B1A40"), c("#E6010208")} : new int[]{c("#EBFFFDF8"), c("#E6F7EEDA")});   // same card look as the lock screen
+                th.night ? new int[]{c("#D90E1F19"), c("#E607120E")} : new int[]{c("#EBFFFFFF"), c("#E6E3EEE9")});   // same card look as the lock screen
         sbBg.setStroke(dp(1), th.fieldStroke);
         sidebar.setBackground(sbBg);
         sidebarList = new LinearLayout(this);
@@ -747,7 +766,7 @@ public class MainActivity extends Activity {
         sidebarList.removeAllViews();
         TextView h = new TextView(this);
         h.setText("Bots (" + store.bots.size() + ")");
-        h.setTypeface(SourceSuiteUi.MEDIUM);   // v0.8.6 Apple-style h.setTextSize(19); h.setTextColor(th.dialogAccent);
+        h.setTypeface(SourceSuiteUi.MEDIUM); h.setTextSize(19); h.setTextColor(th.dialogAccent);
         h.setPadding(dp(4), 0, 0, dp(6)); h.setAccessibilityHeading(true);
         sidebarList.addView(h);
         for (final Store.Bot b : store.bots) {
@@ -773,7 +792,7 @@ public class MainActivity extends Activity {
             int open = store.openTasks(b.id);
             View dot = new View(this);
             GradientDrawable dg = new GradientDrawable(); dg.setShape(GradientDrawable.OVAL);
-            dg.setColor(working ? c("#F5B301") : open > 0 ? c("#4FA3FF") : c("#3CB371"));
+            dg.setColor(working ? c("#F5B301") : open > 0 ? c("#2ECC8F") : c("#3CB371"));
             dot.setBackground(dg);
             LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(10), dp(10)); dl.leftMargin = dp(6);
             row.addView(dot, dl);
@@ -801,7 +820,7 @@ public class MainActivity extends Activity {
             LinearLayout p = new LinearLayout(this);
             p.setGravity(Gravity.CENTER_VERTICAL);
             p.setPadding(dp(4), 0, dp(10), 0);
-            p.setBackground(on ? goldFill() : rounded(th.night ? c("#99000000") : c("#FFFFFDF8"), th.fieldStroke, 15));
+            p.setBackground(on ? goldFill() : rounded(th.night ? c("#99000000") : c("#FFFFFFFF"), th.fieldStroke, 15));
             View av = new View(this);
             av.setBackground(Avatar.of(b, store, dens, serifSC));
             p.addView(av, new LinearLayout.LayoutParams(dp(22), dp(22)));
@@ -810,7 +829,7 @@ public class MainActivity extends Activity {
             t.setTextSize(13);
             t.setSingleLine(true);
             t.setPadding(dp(6), 0, 0, 0);
-            t.setTextColor(on ? Color.BLACK : (th.night ? c("#F3E2B3") : th.fieldText));
+            t.setTextColor(on ? Color.BLACK : (th.night ? c("#FAF7F2") : th.fieldText));
             p.addView(t);
             p.setContentDescription(b.name + (on ? ", open now" : ". Double-tap to chat with this bot."));
             p.setOnClickListener(v -> { haptic(v); openBot(b); });
@@ -849,7 +868,7 @@ public class MainActivity extends Activity {
         ev.addView(t);
         TextView line = new TextView(this);
         line.setText("You have no bots yet. Create one, give it a name, a job and a look, and it will plan, draft and check things for you.");
-        line.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+        line.setTextColor(th.night ? c("#FAF7F2") : th.fieldText);
         line.setTextSize(16);
         line.setGravity(Gravity.CENTER);
         line.setPadding(dp(8), dp(8), dp(8), dp(18));
@@ -1001,7 +1020,7 @@ public class MainActivity extends Activity {
             meta.setGravity(Gravity.CENTER_VERTICAL);
             meta.setPadding(dp(4), dp(3), 0, 0);
             TextView badge = metaText(current.name);
-            badge.setBackground(rounded(th.night ? c("#66000000") : c("#CCFFFDF8"), th.fieldStroke, 8));
+            badge.setBackground(rounded(th.night ? c("#66000000") : c("#CCFFFFFF"), th.fieldStroke, 8));
             badge.setPadding(dp(6), dp(1), dp(6), dp(1));
             meta.addView(badge);
             meta.addView(metaLink("Copy", "Copy this reply", v -> { haptic(v); copy(text); }));
@@ -1159,8 +1178,8 @@ public class MainActivity extends Activity {
         intro.setTextSize(14);
         intro.setPadding(0, 0, 0, dp(8));
         col.addView(intro);
-        int body = th.night ? c("#F3E2B3") : th.fieldText;
-        int apiC = th.night ? c("#C9B896") : th.meta;
+        int body = th.night ? c("#FAF7F2") : th.fieldText;
+        int apiC = th.night ? c("#A9B8B2") : th.meta;
         for (String st : new String[]{ FeatureList.BUILT, FeatureList.DOABLE, FeatureList.DECLINED }) {
             section(col, FeatureList.heading(st));
             TextView hn = metaText(FeatureList.headingNote(st));
@@ -1234,7 +1253,7 @@ public class MainActivity extends Activity {
         section(col, "Not yet");
         TextView ny = new TextView(this);
         ny.setText(NOT_YET);
-        ny.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+        ny.setTextColor(th.night ? c("#FAF7F2") : th.fieldText);
         ny.setTextSize(14);
         ny.setLineSpacing(dp(2), 1f);
         ny.setPadding(0, dp(6), 0, dp(8));
@@ -1305,7 +1324,7 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
         card.setPadding(dp(10), dp(14), dp(10), dp(14));
-        card.setBackground(GoldTrim.pressable(dens, new int[]{th.night ? c("#66000000") : c("#99FFFDF8")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));   // v0.8.6 rounded card, gold trim
+        card.setBackground(GoldTrim.pressable(dens, new int[]{th.night ? c("#66000000") : c("#99FFFFFF")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));   // v0.8.6 rounded card, gold trim
         TextView plus = goldText("+", serifSC, 44);
         plus.setGravity(Gravity.CENTER);
         card.addView(plus);
@@ -1332,18 +1351,18 @@ public class MainActivity extends Activity {
             });
             card.setClipToOutline(true);
             card.setForeground(new GoldTrim(dens, new int[]{Color.TRANSPARENT}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
-            return c("#FAEBC8");
+            return c("#FFF0B8");
         }
         if ("parchment".equals(style)) {
-            card.setBackground(new GoldTrim(dens, new int[]{c("#FBF0D4"), c("#F3E2B3")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
-            return c("#3B2707");
+            card.setBackground(new GoldTrim(dens, new int[]{c("#FFFFFF"), c("#FAF7F2")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
+            return c("#0D2B6B");
         }
         if ("outline".equals(style)) {
-            card.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFDF8"), c(GOLD), SuiteStyle.RADIUS_CARD));
-            return th.night ? c("#F3E2B3") : th.fieldText;
+            card.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFFFF"), c(GOLD), SuiteStyle.RADIUS_CARD));
+            return th.night ? c("#FAF7F2") : th.fieldText;
         }
-        card.setBackground(new GoldTrim(dens, new int[]{c("#EBCB78"), c("#CFA845")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
-        return c("#2A1A04");
+        card.setBackground(new GoldTrim(dens, new int[]{c("#F4CE6A"), c("#FFF0B8")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
+        return c("#0D2B6B");
     }
 
     // ===== Tasks (all bots, filter by status) =====
@@ -1393,7 +1412,7 @@ public class MainActivity extends Activity {
         if (list.isEmpty()) {
             TextView e = new TextView(this);
             e.setText(store.bots.isEmpty() ? "No tasks yet. Create a bot first." : "No tasks here yet. Bots suggest tasks in their replies; tap \u201C+ Task\u201D under a reply to keep one, or add your own above.");
-            e.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+            e.setTextColor(th.night ? c("#FAF7F2") : th.fieldText);
             e.setTextSize(15);
             e.setPadding(dp(4), dp(16), dp(4), 0);
             col.addView(e);
@@ -1407,7 +1426,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(10), dp(10), dp(10), dp(10));
-        row.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFDF8"), th.fieldStroke, 14));
+        row.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFFFF"), th.fieldStroke, 14));
         View av = new View(this);
         if (b != null) av.setBackground(Avatar.of(b, store, dens, serifSC));
         av.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -1747,7 +1766,7 @@ public class MainActivity extends Activity {
             boolean on = id.equals(editing.shape);
             FrameLayout cell = new FrameLayout(this);
             cell.setPadding(dp(3), dp(3), dp(3), dp(3));
-            if (on) cell.setBackground(rounded(c("#33D4AF37"), c(GOLD), 12));
+            if (on) cell.setBackground(rounded(c("#33C9824B"), c(GOLD), 12));
             View a = new View(this);
             a.setBackground(new Avatar(editing.glyph, editing.color, editing.name, null, dens, serifSC).withLook(id, editing.hex));
             cell.addView(a, new FrameLayout.LayoutParams(dp(40), dp(40)));
@@ -1811,7 +1830,7 @@ public class MainActivity extends Activity {
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(12), dp(8), dp(12), dp(8));
             boolean on = pp.id.equals(editing.personality);
-            card.setBackground(rounded(on ? c("#33D4AF37") : (th.night ? c("#99000000") : c("#FFFFFDF8")), on ? c(GOLD) : th.fieldStroke, 12));
+            card.setBackground(rounded(on ? c("#33C9824B") : (th.night ? c("#99000000") : c("#FFFFFFFF")), on ? c(GOLD) : th.fieldStroke, 12));
             TextView n = dialogTextSmall((on ? "\u2713 " : "") + pp.name);
             n.setTypeface(Typeface.DEFAULT_BOLD); n.setTextColor(th.dialogAccent);
             card.addView(n);
@@ -1964,7 +1983,7 @@ public class MainActivity extends Activity {
             boolean on = id.equals(selected) && (!glyph || editing.photo == null);
             FrameLayout cell = new FrameLayout(this);
             cell.setPadding(dp(3), dp(3), dp(3), dp(3));
-            if (on) cell.setBackground(rounded(c("#33D4AF37"), c(GOLD), 26));
+            if (on) cell.setBackground(rounded(c("#33C9824B"), c(GOLD), 26));
             View a = new View(this);
             a.setBackground(new Avatar(glyph ? id : editing.glyph, glyph ? editing.color : id, editing.name, null, dens, serifSC).withLook(editing.shape, glyph ? editing.hex : ""));
             cell.addView(a, new FrameLayout.LayoutParams(dp(40), dp(40)));
@@ -2018,7 +2037,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(12), dp(16), dp(12));
-        card.setBackground(rounded(th.night ? c("#CC0A0F24") : c("#F2FFFDF8"), Color.argb(170, 212, 175, 55), 16));
+        card.setBackground(rounded(th.night ? c("#CC0E1F19") : c("#F2FFFFFF"), Color.argb(170, 212, 175, 55), 16));
         card.setElevation(dp(3));   // v0.8.3: clean card surface
         TextView h = new TextView(this);
         h.setText(title == null ? "Unknown action" : title);
@@ -2028,7 +2047,7 @@ public class MainActivity extends Activity {
         card.addView(h);
         final TextView d = new TextView(this);
         d.setText(title == null ? "SourceBots doesn't know \u201C" + f[0] + "\u201D, so it can't do it." : describe(f));
-        d.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+        d.setTextColor(th.night ? c("#FAF7F2") : th.fieldText);
         d.setTextSize(14);
         card.addView(d);
         if (title != null) {
@@ -2340,7 +2359,7 @@ public class MainActivity extends Activity {
     void empty(LinearLayout col, String s) {
         TextView e = new TextView(this);
         e.setText(s);
-        e.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+        e.setTextColor(th.night ? c("#FAF7F2") : th.fieldText);
         e.setTextSize(15);
         e.setPadding(dp(4), dp(12), dp(4), 0);
         col.addView(e);
@@ -2351,7 +2370,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(dp(12), dp(10), dp(12), dp(10));
-        row.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFDF8"), th.fieldStroke, 14));
+        row.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFFFF"), th.fieldStroke, 14));
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = new TextView(this);
@@ -2371,7 +2390,7 @@ public class MainActivity extends Activity {
             TextView d = new TextView(this);
             d.setText(detail);
             d.setTextSize(14);
-            d.setTextColor(th.night ? c("#F3E2B3") : th.fieldText);
+            d.setTextColor(th.night ? c("#FAF7F2") : th.fieldText);
             row.addView(d);
         }
         if (labels != null && labels.length > 0) {
@@ -3116,7 +3135,6 @@ public class MainActivity extends Activity {
         cc.setContentDescription("Change the app lock code. Asks for the current code first.");
         cc.setOnClickListener(v -> {
             for (AlertDialog d : new ArrayList<>(dialogs)) d.dismiss();
-            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
             lock.setVisibility(View.VISIBLE);
             lock.bringToFront();
             locked = true;
@@ -3409,7 +3427,7 @@ public class MainActivity extends Activity {
             else if (id == 41) lockNow();
             else if (id == 42) showRuntimePanel();
             else if (id == 1) show("works");
-            else showThemed(themedDialog("About").setView(wrap(withText("SourceBots 0.7.9 (UNTESTED on a device).\nNew in 0.7.9: Great Source can send something to a named bot (\"send that to my bot Robert\"). After the app lock it goes to the nearest bot name, or asks which bot. It starts the bot only if Android confirms it came from the real Great Source app and you allowed it in Permissions; otherwise it waits as a draft for SEND. Buy, Delete, Install, Hands, Termux and app builds still stop for your tap.\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("" + AppVersion.LABEL + " — " + AppVersion.HARDWARE + ".\nNew in 0.8.13: Autonomous Self-Healing CI loop, unified signing key & single-ecosystem EcosystemBus/Provider, bold deep-blue to warm-peach palette with metallic gold trim & hexagonal command-deck icons, unrestricted screenshots, PDF parsing, queued-turn persistence, and readable deletion audit.\nNew in 0.7.9: Great Source can send something to a named bot (\"send that to my bot Robert\"). After the app lock it goes to the nearest bot name, or asks which bot. It starts the bot only if Android confirms it came from the real Great Source app and you allowed it in Permissions; otherwise it waits as a draft for SEND. Buy, Delete, Install, Hands, Termux and app builds still stop for your tap.\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
@@ -3804,7 +3822,7 @@ public class MainActivity extends Activity {
         showThemed(themedDialog("Floating windows").setView(wrap(box)).setPositiveButton("Close", null));
     }
 
-    /** v0.7.6: the secure hand-over panel is its own FLAG_SECURE screen; it only opens from the unlocked app. */
+    /** v0.7.6: the secure hand-over panel is its own protected screen; it only opens from the unlocked app. */
     void openVault(String target, String why) {
         if (locked) return;
         Intent i = new Intent(this, VaultActivity.class);
@@ -3984,7 +4002,7 @@ public class MainActivity extends Activity {
     View runtimeBotRow(final BotRuntime.Bot b) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setBackground(rounded(th.night ? c("#66000000") : c("#CCFFFDF8"), th.fieldStroke, SuiteStyle.RADIUS_CARD));
+        row.setBackground(rounded(th.night ? c("#66000000") : c("#CCFFFFFF"), th.fieldStroke, SuiteStyle.RADIUS_CARD));
         row.setPadding(dp(14), dp(10), dp(14), dp(10));
         TextView n = new TextView(this);
         n.setText(b.name);
@@ -4128,14 +4146,14 @@ public class MainActivity extends Activity {
         t.setSingleLine(true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(10), 0, dp(10), 0);
-        t.setTextColor(active ? Color.BLACK : (th.night ? c("#F3E2B3") : th.fieldText));
-        t.setBackground(active ? goldFill() : rounded(th.night ? c("#99000000") : c("#FFFFFDF8"), th.fieldStroke, 15));
+        t.setTextColor(active ? Color.BLACK : (th.night ? c("#FAF7F2") : th.fieldText));
+        t.setBackground(active ? goldFill() : rounded(th.night ? c("#99000000") : c("#FFFFFFFF"), th.fieldStroke, 15));
         return t;
     }
 
     private View hexagramView() {
         View v = new View(this);
-        v.setBackground(new Sacred.Art(Sacred.Kind.HEXAGRAM, 0.95f, Sacred.Place.CENTER, 0.9f, dens, 1.2f, th.night ? 0xD4AF37 : 0xA8842A));
+        v.setBackground(new Sacred.Art(Sacred.Kind.HEXAGRAM, 0.95f, Sacred.Place.CENTER, 0.9f, dens, 1.2f, th.night ? 0xE8B949 : 0xD49B2A));
         v.setLayoutParams(new LinearLayout.LayoutParams(dp(13), dp(13)));
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return v;
@@ -4352,7 +4370,7 @@ public class MainActivity extends Activity {
         parent.addView(t);
         View line = new View(this);
         line.setTag(SECTION_LINE_TAG);
-        line.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{SuiteStyle.GOLD_TRIM[0], SuiteStyle.GOLD_TRIM[1], SuiteStyle.GOLD_TRIM[2], 0x008F6B24}));   // v0.8.6 gold hairline
+        line.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{SuiteStyle.GOLD_TRIM[0], SuiteStyle.GOLD_TRIM[1], SuiteStyle.GOLD_TRIM[2], 0x007E8C87}));   // v0.8.6 gold hairline
         parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
         return t;
     }

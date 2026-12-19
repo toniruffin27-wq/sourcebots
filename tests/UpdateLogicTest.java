@@ -16,10 +16,10 @@ public class UpdateLogicTest {
         eq(UpdateLogic.refuse(g, "com.unfiltered.chat", C, 21, C, 19), null, "good update");
         eq(UpdateLogic.refuse(g, "com.unfiltered.chat", C, 21, null, 0), null, "fresh install");
         eq(UpdateLogic.refuse(g, "com.sourceai.sevz", C, 21, C, 19) != null, true, "wrong package");
-        eq(UpdateLogic.refuse(g, "com.unfiltered.chat", UpdateLogic.CERT_SOURCEBOTS, 21, C, 19) != null, true, "wrong cert");
+        eq(UpdateLogic.refuse(g, "com.unfiltered.chat", UpdateLogic.CERT_LEGACY_SOURCEBOTS, 21, C, 19) != null, true, "wrong cert");
         eq(UpdateLogic.refuse(g, "com.unfiltered.chat", C, 18, C, 19) != null, true, "downgrade");
         eq(UpdateLogic.refuse(sb, "com.sourcebots.app", UpdateLogic.CERT_SOURCEBOTS, 7, UpdateLogic.CERT_SOURCEBOTS, 6), null, "self update");
-        eq(UpdateLogic.refuse(sb, "com.sourcebots.app", C, 7, UpdateLogic.CERT_SOURCEBOTS, 6) != null, true, "self wrong key");
+        eq(UpdateLogic.refuse(sb, "com.sourcebots.app", UpdateLogic.CERT_LEGACY_SOURCEBOTS, 7, UpdateLogic.CERT_SOURCEBOTS, 6) != null, true, "self wrong key");
         eq(UpdateLogic.refuse(s, null, null, 0, null, 0) != null, true, "not apk");
         eq(UpdateLogic.isZipHeader(new byte[]{'P', 'K', 3, 4}), true, "zip");
         eq(UpdateLogic.isZipHeader("<htm".getBytes()), false, "html");

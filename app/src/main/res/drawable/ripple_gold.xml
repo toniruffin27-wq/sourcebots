@@ -1,3 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v0.8.10 Part 9: tactile champagne-gold ripple for icon buttons -->
-<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#55E6BE68" />
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#66E8B949">
+    <item android:id="@android:id/mask">
+        <shape android:shape="oval"><solid android:color="#FFFFFFFF" /></shape>
+    </item>
+</ripple>

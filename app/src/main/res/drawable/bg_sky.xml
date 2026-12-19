@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Great Source AI's lock-screen sky (#7EC8F0 to #FAD6A0) with the light-peach finish (#FFD8BE to #FFE5D4) -->
+<!-- v0.8.13 Unified Bold Color Grade: deep blue -> luminous sky -> off-white -> bold warm peach -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient android:angle="270" android:startColor="#7EC8F0" android:centerColor="#FAD6A0" android:endColor="#FFE5D4" />
+    <gradient android:angle="270" android:startColor="#0D2B6B" android:centerColor="#8EC0FA" android:endColor="#FF945E" />
 </shape>

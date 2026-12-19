@@ -65,12 +65,14 @@ final class BotRuntime {
     }
 
     static final class TurnHandle {
-        final String turnId = "turn-" + UUID.randomUUID(), botId, prompt; final List<Attachment> attachments; final int depth; final String fromBot;
+        final String turnId, botId, prompt; final List<Attachment> attachments; final int depth; final String fromBot;
         volatile String status = PENDING, reply, error; volatile long finishedAt; volatile boolean persisted; Future<?> future; final CountDownLatch done = new CountDownLatch(1);
-        TurnHandle(String botId, String prompt, List<Attachment> a, int depth, String fromBot) { this.botId = botId; this.prompt = prompt; attachments = a; this.depth = depth; this.fromBot = fromBot; }
+        List<String> attachmentPaths = Collections.emptyList(); String policy = "SUPERSEDE"; boolean resumed; long queuedAt;   // v0.8.12: kept on disk while pending/running
+        TurnHandle(String botId, String prompt, List<Attachment> a, int depth, String fromBot) { this("turn-" + UUID.randomUUID(), botId, prompt, a, depth, fromBot); }
+        TurnHandle(String turnId, String botId, String prompt, List<Attachment> a, int depth, String fromBot) { this.turnId = turnId; this.botId = botId; this.prompt = prompt; attachments = a; this.depth = depth; this.fromBot = fromBot; }
         boolean finished() { return done.getCount() == 0; }
         JSONObject json() { try { JSONObject o = new JSONObject().put("turnId", turnId).put("botId", botId).put("status", status);
-            if (reply != null) o.put("reply", reply); if (error != null) o.put("error", error); return o; } catch (Exception e) { throw new RuntimeException(e); } }
+            if (reply != null) o.put("reply", reply); if (error != null) o.put("error", error); if (resumed) o.put("resumed", true); return o; } catch (Exception e) { throw new RuntimeException(e); } }
     }
 
     static final class Attachment { String path; long bytes; String text, meta; }
@@ -92,6 +94,28 @@ final class BotRuntime {
     private final Map<String, TurnHandle> handles = new ConcurrentHashMap<>();
     private final List<Wake> wakes = new ArrayList<>();
     final Memory memory;
+    /** v0.8.12: shared long-term personal memory (all bots + Sevz / Great Source AI through EcosystemProvider). */
+    final LongMemory longMemory;
+    /** v0.8.12: top-level turns that are pending or running, mirrored to inflight.json so a killed app resumes them. */
+    private final LinkedHashMap<String, JSONObject> inflight = new LinkedHashMap<>();
+    private final List<JSONObject> restored = new ArrayList<>();
+    interface EventSink { void onEvent(String type, JSONObject payload); }
+    private volatile EventSink eventSink;
+    void setEventSink(EventSink s) { this.eventSink = s; }
+    private void emitEvent(String type, JSONObject payload) {
+        EventSink s = this.eventSink;
+        if (s != null) { try { s.onEvent(type, payload); } catch (Throwable ignored) {} }
+    }
+    /** v0.8.13: Runs an app-build or install task through the autonomous Self-Healing CI loop and broadcasts status. */
+    SelfHealingCi.LoopResult selfHealCi(String repoName, SelfHealingCi.BuildRunner runner, SelfHealingCi.Fixer fixer, int maxAttempts) throws Exception {
+        SelfHealingCi.LoopResult res = SelfHealingCi.runLoop(runner, fixer, maxAttempts);
+        try {
+            JSONObject p = new JSONObject().put("repo", repoName == null ? "" : repoName)
+                    .put("passed", res.passed).put("attempts", res.attemptsUsed).put("message", res.finalMessage);
+            emitEvent(res.passed && res.attemptsUsed > 1 ? EcosystemBusLogic.EVT_CI_HEALED : EcosystemBusLogic.EVT_CI_STATUS, p);
+        } catch (Exception ignored) {}
+        return res;
+    }
     private ScheduledExecutorService ticker;
 
     BotRuntime(File dir, Llm llm, Config cfg) {
@@ -100,6 +124,8 @@ final class BotRuntime {
         new File(dir, "transcripts").mkdirs(); new File(dir, "memory").mkdirs(); workspace = new File(dir, "workspace"); workspace.mkdirs();
         pool = Executors.newFixedThreadPool(Math.max(1, this.cfg.workerPoolSize));
         memory = new Memory(new File(dir, "memory"));
+        longMemory = new LongMemory(new File(dir, "longmemory"));
+        try { JSONArray a = new JSONArray(read(inflightFile(), "[]")); for (int i = 0; i < a.length(); i++) restored.add(a.getJSONObject(i)); } catch (Exception ignored) {}
         try { JSONArray a = new JSONArray(read(new File(dir, "registry.json"), "[]")); for (int i = 0; i < a.length(); i++) { Bot b = Bot.from(a.getJSONObject(i)); bots.put(b.id, b); } } catch (Exception ignored) {}
         try { JSONArray a = new JSONArray(read(new File(dir, "schedule.json"), "[]")); for (int i = 0; i < a.length(); i++) wakes.add(Wake.from(a.getJSONObject(i))); } catch (Exception ignored) {}
     }
@@ -133,24 +159,33 @@ final class BotRuntime {
     /** v0.8.10 Kate's override: a bot can be deleted, but only with explicit confirmation, so nothing ever auto-deletes. */
     void delete(String id) { deleteBot(id, false); }
     /** Confirmed delete removes registry entry, transcript file, long-term memory, workspace/{id} files, scheduled wakes and turn handles, then appends to deletions.log. */
-    JSONObject deleteBot(String id, boolean confirmed) {
+    JSONObject deleteBot(String id, boolean confirmed) { return deleteBot(id, confirmed, DeletionAudit.TAP, ""); }
+    /** v0.8.12: the audit record also says how it was confirmed (tap, spoken, api, ecosystem), from which app, and what was removed. */
+    JSONObject deleteBot(String id, boolean confirmed, String method, String via) {
         if (!confirmed) throw new RuntimeError(409, "Delete refused: confirmation required (confirmed=true).");
         synchronized (lock) {
             Bot b = need(id); String name = b.name;
+            int nTurns = tx(id).size(), nMem = memory.all(id).size(), nWakes = 0; for (Wake w : wakes) if (id.equals(w.botId)) nWakes++;
+            int nFiles = countFiles(new File(workspace, id)), nQueued = 0; for (JSONObject q : inflight.values()) if (id.equals(q.optString("botId"))) nQueued++;
             bots.remove(id); transcripts.remove(id); lanes.remove(id);
             for (Iterator<TurnHandle> it = handles.values().iterator(); it.hasNext(); ) { TurnHandle h = it.next(); if (id.equals(h.botId)) { if (PENDING.equals(h.status) || RUNNING.equals(h.status)) { h.status = FAILED; h.error = "Bot deleted."; } it.remove(); } }
             wakes.removeIf(w -> id.equals(w.botId));
             memory.remove(id);
+            int nLong = longMemory.forgetScope(id);
+            for (Iterator<JSONObject> it = inflight.values().iterator(); it.hasNext(); ) if (id.equals(it.next().optString("botId"))) it.remove();
+            restored.removeIf(q -> id.equals(q.optString("botId"))); saveInflight();
             new File(dir, "transcripts/" + id + ".jsonl").delete();
             deleteTree(new File(workspace, id));
             purgeTurnLog(id);   // v0.8.11: no persisted turn summaries left behind
             saveRegistry(); saveWakes();
             JSONObject rec = new JSONObject();
-            try { rec.put("botId", id).put("name", name).put("timestamp", now()).put("confirmed", true); } catch (Exception ignored) {}
+            try { rec.put("botId", id).put("name", name).put("timestamp", now()).put("confirmed", true).put("method", DeletionAudit.method(method)).put("via", via == null ? "" : via).put("result", "Deleted")
+                    .put("removed", new JSONObject().put("transcript turns", nTurns).put("memory summaries", nMem).put("personal memories", nLong).put("files", nFiles).put("wake-ups", nWakes).put("queued turns", nQueued)); } catch (Exception ignored) {}
             try (FileOutputStream o = new FileOutputStream(new File(dir, "deletions.log"), true)) { o.write((rec.toString() + "\n").getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) {}
             return rec;
         }
     }
+    static int countFiles(File f) { if (f.isFile()) return 1; int n = 0; File[] k = f.listFiles(); if (k != null) for (File c : k) n += countFiles(c); return n; }
     static void deleteTree(File f) { File[] k = f.listFiles(); if (k != null) for (File c : k) deleteTree(c); f.delete(); }
     void setTasks(String id, List<String> tasks) { synchronized (lock) { Bot b = need(id); b.tasks.clear(); for (String t : tasks) if (t != null && !t.trim().isEmpty()) b.tasks.add(t.trim()); saveRegistry(); } }
 
@@ -173,24 +208,77 @@ final class BotRuntime {
         synchronized (lock) { need(botId); List<Turn> out = new ArrayList<>(); for (Turn t : tx(botId)) if (t.seq > after) { out.add(t); if (limit > 0 && out.size() >= limit) break; } return out; }
     }
 
+    /** v0.8.12: full-text search over every bot's transcript (or one bot's), best match first, newest wins ties. */
+    List<JSONObject> searchTranscripts(String query, String botId, int limit) {
+        List<String> q = LongMemory.words(query); int lim = limit <= 0 ? 20 : limit; List<Object[]> hits = new ArrayList<>();
+        synchronized (lock) {
+            for (Bot b : bots.values()) { if (botId != null && !botId.isEmpty() && !botId.equals(b.id)) continue;
+                for (Turn t : tx(b.id)) { List<String> w = LongMemory.words(t.text); if (w.isEmpty()) continue; int sc = 0;
+                    if (q.isEmpty()) sc = 1; else for (String x : q) for (String y : w) if (y.equals(x) || (x.length() >= 4 && y.startsWith(x))) { sc++; break; }
+                    if (sc > 0) hits.add(new Object[]{sc, b, t}); } }
+        }
+        Collections.sort(hits, (a, c) -> (Integer) a[0] != (int) (Integer) c[0] ? (Integer) c[0] - (Integer) a[0] : Long.compare(((Turn) c[2]).timestamp, ((Turn) a[2]).timestamp));
+        List<JSONObject> out = new ArrayList<>();
+        for (Object[] h : hits) { if (out.size() >= lim) break; Bot b = (Bot) h[1]; Turn t = (Turn) h[2];
+            try { out.add(new JSONObject().put("botId", b.id).put("botName", b.name).put("seq", t.seq).put("role", t.role).put("text", t.text).put("timestamp", t.timestamp).put("score", (Integer) h[0])); } catch (Exception ignored) {} }
+        return out;
+    }
+
     // ---------- 3 + 4 + 5: sending, async handles, busy policies
-    TurnHandle send(String botId, String text, BusyPolicy policy, List<String> attachmentPaths) {
+    TurnHandle send(String botId, String text, BusyPolicy policy, List<String> attachmentPaths) { return send(botId, text, policy, attachmentPaths, null, false); }
+    private TurnHandle send(String botId, String text, BusyPolicy policy, List<String> attachmentPaths, String turnId, boolean resumed) {
         if (text == null || text.trim().isEmpty()) throw new RuntimeError(400, "The prompt is empty.");
         if (policy == null) policy = BusyPolicy.SUPERSEDE;
-        synchronized (lock) { need(botId); }
+        String botName; synchronized (lock) { botName = need(botId).name; }
         List<Attachment> atts = resolveAttachments(attachmentPaths, text);
+        if (!resumed) for (String[] f : LongMemory.extract(text)) try { longMemory.put(LongMemory.SHARED, f[0], f[1], "sourcebots:" + botName, now()); } catch (Exception ignored) {}   // v0.8.12 personal facts
         synchronized (lock) {
-            Bot b = need(botId); Lane lane = lane(botId); TurnHandle h = new TurnHandle(botId, text, atts, 0, null);
+            Bot b = need(botId); Lane lane = lane(botId);
+            TurnHandle h = turnId == null ? new TurnHandle(botId, text, atts, 0, null) : new TurnHandle(turnId, botId, text, atts, 0, null);
+            h.resumed = resumed; h.policy = policy.name(); h.queuedAt = now();
+            List<String> paths = new ArrayList<>(); if (attachmentPaths != null) for (String x : attachmentPaths) if (x != null && !x.trim().isEmpty()) paths.add(x.trim()); h.attachmentPaths = paths;
             if (lane.running != null || lane.nested > 0) {
                 if (policy == BusyPolicy.REJECT) throw new BusyError(b.name + " is busy; the prompt was rejected (REJECT policy).");
-                if (policy == BusyPolicy.QUEUE && (lane.running != null || !lane.queue.isEmpty())) { handles.put(h.turnId, h); lane.queue.add(h); return h; }
+                if (policy == BusyPolicy.QUEUE && (lane.running != null || !lane.queue.isEmpty())) { handles.put(h.turnId, h); lane.queue.add(h); track(h, PENDING); return h; }
                 if (policy == BusyPolicy.SUPERSEDE && lane.running != null) {
-                    TurnHandle old = lane.running; old.status = SUPERSEDED; old.error = "Superseded by " + h.turnId + "."; old.finishedAt = now(); persistTurn(old); old.done.countDown();
+                    TurnHandle old = lane.running; old.status = SUPERSEDED; old.error = "Superseded by " + h.turnId + "."; old.finishedAt = now(); persistTurn(old); untrack(old); old.done.countDown();
                     if (old.future != null) old.future.cancel(true); lane.running = null;
                 }
             }
-            handles.put(h.turnId, h); start(b, lane, h); return h;
+            handles.put(h.turnId, h); track(h, RUNNING); start(b, lane, h); return h;
         }
+    }
+
+    // ---------- v0.8.12: queued and in-flight turns survive the app being killed or restarted
+    private File inflightFile() { return new File(dir, "inflight.json"); }
+    private void track(TurnHandle h, String state) {
+        if (h.depth > 0) return;
+        try { JSONArray a = new JSONArray(); for (String p : h.attachmentPaths) a.put(p);
+            inflight.put(h.turnId, new JSONObject().put("turnId", h.turnId).put("botId", h.botId).put("prompt", h.prompt).put("attachments", a)
+                    .put("policy", h.policy).put("queuedAt", h.queuedAt).put("state", state)); } catch (Exception ignored) {}
+        saveInflight();
+    }
+    private void untrack(TurnHandle h) { if (h != null && inflight.remove(h.turnId) != null) saveInflight(); }
+    private void saveInflight() { try { JSONArray a = new JSONArray(); for (JSONObject o : restored) a.put(o); for (JSONObject o : inflight.values()) a.put(o); write(inflightFile(), a.toString()); } catch (Exception ignored) {} }
+    /** Pending or running turns saved on disk (including ones waiting to be resumed after a restart). */
+    List<JSONObject> inflight() { synchronized (lock) { List<JSONObject> out = new ArrayList<>(restored); out.addAll(inflight.values()); return out; } }
+    /** Turns that were queued or running when the app was killed; run them again, in order, with their original turn ids. */
+    int resumeInFlight() {
+        List<JSONObject> todo; synchronized (lock) { todo = new ArrayList<>(restored); }
+        int n = 0;
+        for (JSONObject o : todo) {
+            String id = o.optString("turnId"), botId = o.optString("botId");
+            synchronized (lock) { restored.remove(o); }
+            if (bot(botId) == null) continue;
+            List<String> paths = new ArrayList<>(); JSONArray a = o.optJSONArray("attachments"); if (a != null) for (int i = 0; i < a.length(); i++) paths.add(a.optString(i));
+            try { send(botId, o.optString("prompt"), BusyPolicy.QUEUE, paths, id.isEmpty() ? null : id, true); n++; }
+            catch (Exception e) {
+                synchronized (lock) { TurnHandle f = new TurnHandle(id.isEmpty() ? "turn-" + UUID.randomUUID() : id, botId, o.optString("prompt"), Collections.<Attachment>emptyList(), 0, null);
+                    f.status = FAILED; f.resumed = true; f.error = "Could not resume after restart: " + e.getMessage(); f.finishedAt = now(); persistTurn(f); f.done.countDown(); }
+            }
+        }
+        synchronized (lock) { saveInflight(); }
+        return n;
     }
     /** Blocking convenience: send and wait for the reply. */
     String prompt(String botId, String text) throws Exception {
@@ -248,7 +336,10 @@ final class BotRuntime {
     private Lane lane(String id) { Lane l = lanes.get(id); if (l == null) { l = new Lane(); lanes.put(id, l); } return l; }
     private void start(Bot b, Lane lane, TurnHandle h) {
         lane.running = h; b.status = BUSY;
-        append(b.id, USER, h.prompt + attachNote(h.attachments), h.turnId, null, null); saveRegistry();
+        boolean already = false; if (h.resumed) for (Turn t : tx(b.id)) if (h.turnId.equals(t.turnId) && USER.equals(t.role)) { already = true; break; }
+        if (!already) append(b.id, USER, h.prompt + attachNote(h.attachments), h.turnId, null, null);
+        if (inflight.containsKey(h.turnId)) track(h, RUNNING);
+        saveRegistry();
         h.future = pool.submit(() -> run(h));
     }
     private void run(TurnHandle h) {
@@ -260,7 +351,7 @@ final class BotRuntime {
             synchronized (lock) { if (RUNNING.equals(h.status)) { h.status = FAILED; h.error = e.getMessage() == null ? e.toString() : e.getMessage(); } }
         } finally {
             synchronized (lock) {
-                h.finishedAt = now(); persistTurn(h); h.done.countDown(); Lane lane = lane(h.botId); Bot b = bots.get(h.botId);
+                h.finishedAt = now(); persistTurn(h); untrack(h); h.done.countDown(); Lane lane = lane(h.botId); Bot b = bots.get(h.botId);
                 if (lane.running == h) { lane.running = null; TurnHandle next = lane.queue.poll(); if (next != null) start(b, lane, next); }
                 refresh(b, lane);
             }
@@ -289,6 +380,9 @@ final class BotRuntime {
         s.append("\nYour name is ").append(b.name).append('.');
         List<Memory.Entry> rel = memory.search(b.id, h.prompt, cfg.recallK);
         if (!rel.isEmpty()) { s.append("\nRelevant earlier conversations (long-term memory):"); for (Memory.Entry e : rel) s.append("\n- [turns ").append(e.fromSeq).append('-').append(e.toSeq).append("] ").append(e.summary); }
+        try { List<LongMemory.Record> pm = longMemory.search(h.prompt, LongMemory.SHARED + "," + b.id, null, 0, 0, Math.max(3, cfg.recallK + 2));
+            if (!pm.isEmpty()) { s.append("\nLong-term personal memory (what Kate told you or other bots before, with dates):");
+                for (LongMemory.Record r : pm) s.append("\n- [").append(new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(r.createdAt))).append(", ").append(r.kind).append("] ").append(r.text); } } catch (Exception ignored) {}
         if (h.fromBot != null) { Bot f = bots.get(h.fromBot); s.append("\nThis request comes from the bot ").append(f == null ? h.fromBot : f.name).append('.'); }
         if (h.depth < cfg.maxDelegationDepth && bots.size() > 1) { s.append("\nTo ask another bot, write a line: [[ask:Bot Name]] your request. Bots:");
             for (Bot o : bots.values()) if (!o.id.equals(b.id)) s.append(' ').append(o.name).append(';'); }
@@ -305,6 +399,7 @@ final class BotRuntime {
         while (keepFrom > 0 && used + tokens(active.get(keepFrom - 1).text) <= cfg.tokenBudget) { keepFrom--; used += tokens(active.get(keepFrom).text); }
         List<Turn> older = new ArrayList<>(active.subList(0, keepFrom));
         memory.add(b.id, older, now()); b.summarizedThrough = older.get(older.size() - 1).seq; saveRegistry();
+        try { longMemory.put(b.id, "conversation", "Conversation with " + b.name + " (turns " + older.get(0).seq + "-" + older.get(older.size() - 1).seq + "): " + Memory.summarize(older), "sourcebots", older.get(older.size() - 1).timestamp); } catch (Exception ignored) {}
         return new ArrayList<>(active.subList(keepFrom, active.size()));
     }
     List<Memory.Entry> recall(String botId, String query, int k) { synchronized (lock) { need(botId); } return memory.search(botId, query, k); }
@@ -347,6 +442,9 @@ final class BotRuntime {
     }
 
     // ---------- 7: attachments
+    /** v0.8.12: Android's PdfRenderer page count when the PDF's own page objects can't be read (set by RuntimeHost; null on the JVM). */
+    interface PageCounter { int count(File pdf) throws Exception; }
+    static volatile PageCounter pdfPages;
     private static final Pattern FILE_REF = Pattern.compile("\\[\\[file:([^\\]]+)\\]\\]");
     List<Attachment> resolveAttachments(List<String> paths, String text) {
         LinkedHashSet<String> all = new LinkedHashSet<>();
@@ -367,6 +465,11 @@ final class BotRuntime {
                 if (len == 0) throw new RuntimeError(400, "File " + rel + " is empty.");
                 if (len > cfg.maxFileBytes) throw new RuntimeError(413, "File " + rel + " is " + len + " bytes, over the cap of " + cfg.maxFileBytes + " bytes.");
                 byte[] b = Files.readAllBytes(cf.toPath()); Attachment a = new Attachment(); a.path = rel; a.bytes = len;
+                if (PdfText.isPdf(b) || "pdf".equals(typeOf(rel))) {   // v0.8.12: the PDF's text, not just its name
+                    PdfText.Result pr = PdfText.extract(b);
+                    if (pr.pages == 0 && pdfPages != null) try { pr.pages = pdfPages.count(cf); } catch (Throwable ignored) {}
+                    a.text = pr.describe(rel, len); out.add(a); continue;
+                }
                 String txt = textOf(b);
                 if (txt != null) a.text = txt; else a.meta = "binary file, " + len + " bytes, type " + typeOf(rel) + ", sha-256 " + sha256(b);
                 out.add(a);

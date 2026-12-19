@@ -26,9 +26,9 @@ final class Invoice {
         PdfDocument doc = new PdfDocument();
         PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder(595, 842, 1).create());
         Canvas c = page.getCanvas();
-        Paint gold = new Paint(Paint.ANTI_ALIAS_FLAG); gold.setColor(0xFF9A741E);
-        Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG); ink.setColor(0xFF2A1A04); ink.setTextSize(12);
-        Paint big = new Paint(ink); big.setTextSize(28); big.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD)); big.setColor(0xFF9A741E);
+        Paint gold = new Paint(Paint.ANTI_ALIAS_FLAG); gold.setColor(0xFF8E5A30);
+        Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG); ink.setColor(0xFF0D2B6B); ink.setTextSize(12);
+        Paint big = new Paint(ink); big.setTextSize(28); big.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD)); big.setColor(0xFF8E5A30);
         Paint bold = new Paint(ink); bold.setTypeface(Typeface.DEFAULT_BOLD);
         float y = 70;
         c.drawText(biz.businessName.isEmpty() ? "Invoice" : biz.businessName, 50, y, big);

@@ -81,7 +81,7 @@ final class AppLock extends FrameLayout {
         logo.setText("SourceBots");
         logo.setTypeface(script);
         logo.setTextSize(48);
-        logo.setTextColor(Color.parseColor(day ? "#5C4108" : "#D4AF37"));
+        logo.setTextColor(Color.parseColor(day ? "#D49B2A" : "#E8B949"));
         logo.setShadowLayer(12f, 0, 0, day ? Color.argb(200, 255, 255, 255) : Color.argb(190, 212, 175, 55));
         logo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         col.addView(logo);
@@ -89,9 +89,9 @@ final class AppLock extends FrameLayout {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        GradientDrawable cardBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.parseColor("#D90B1A40"), Color.parseColor("#E6010208")});
+        GradientDrawable cardBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.parseColor("#D90E1F19"), Color.parseColor("#E607120E")});
         cardBg.setCornerRadius(dp(24));
-        cardBg.setStroke(dp(1), Color.parseColor("#80D4AF37"));
+        cardBg.setStroke(dp(1), Color.parseColor("#80C9824B"));
         card.setBackground(cardBg);
         card.setElevation(dp(6));
         card.setPadding(dp(20), dp(18), dp(20), dp(18));
@@ -101,7 +101,7 @@ final class AppLock extends FrameLayout {
         LinearLayout outer = col;
         col = card;
         title = new TextView(ctx);
-        title.setTextColor(Color.parseColor("#FAEBC8"));
+        title.setTextColor(Color.parseColor("#FFF0B8"));
         title.setTextSize(18);
         title.setGravity(Gravity.CENTER);
         title.setTypeface(serif);
@@ -109,7 +109,7 @@ final class AppLock extends FrameLayout {
         title.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         col.addView(title);
         dots = new TextView(ctx);
-        dots.setTextColor(Color.parseColor("#D4AF37"));
+        dots.setTextColor(Color.parseColor("#E8B949"));
         dots.setTextSize(30);
         dots.setGravity(Gravity.CENTER);
         dots.setLetterSpacing(0.4f);
@@ -131,11 +131,11 @@ final class AppLock extends FrameLayout {
                 TextView b = new TextView(ctx);
                 b.setText("<".equals(k) ? "\u232B" : "C".equals(k) ? "Clear" : k);
                 b.setTextSize("C".equals(k) ? 16 : 26);
-                b.setTextColor("C".equals(k) || "<".equals(k) ? Color.parseColor("#F3E2B3") : Color.BLACK);
+                b.setTextColor("C".equals(k) || "<".equals(k) ? Color.parseColor("#FAF7F2") : Color.BLACK);
                 b.setGravity(Gravity.CENTER);
                 GradientDrawable g;
                 if ("C".equals(k) || "<".equals(k)) { g = new GradientDrawable(); g.setColor(Color.parseColor("#99000000")); }
-                else g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.parseColor("#F3D27A"), Color.parseColor("#D4AF37"), Color.parseColor("#B8902E")});
+                else g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.parseColor("#F4CE6A"), Color.parseColor("#E8B949"), Color.parseColor("#D49B2A")});
                 g.setShape(GradientDrawable.OVAL);
                 g.setStroke(dp(SuiteStyle.TRIM_THIN_DP), SuiteStyle.GOLD_TRIM[0]);   // v0.8.11: champagne-gold trim
                 b.setBackground(g);
@@ -151,7 +151,7 @@ final class AppLock extends FrameLayout {
         col.addView(pad);
         TextView foot = new TextView(ctx);
         foot.setText("Private \u00B7 on this device");
-        foot.setTextColor(Color.parseColor(day ? "#4A3A22" : "#B3F3E2B3"));
+        foot.setTextColor(Color.parseColor(day ? "#1E3B70" : "#B3E3EEE9"));
         foot.setTextSize(12);
         foot.setLetterSpacing(0.08f);
         foot.setGravity(Gravity.CENTER);

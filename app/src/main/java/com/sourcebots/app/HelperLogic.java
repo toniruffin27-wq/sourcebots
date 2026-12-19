@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 /**
  * v0.7.4 helper bubble: the hard lines, as pure rules (no Android classes, unit-tested on a computer).
  * The helper only ever gets accessibility TEXT (no pictures, no OCR, no vision). It refuses banking, payment and wallet
- * apps and screens, password fields and secure (FLAG_SECURE) windows, and says "I can't read this screen" instead.
+ * apps and screens, password fields and secure (protected) windows, and says "I can't read this screen" instead.
  */
 final class HelperLogic {
     private HelperLogic() {}
@@ -66,7 +66,7 @@ final class HelperLogic {
         List<String> packages;     // every visible app window's package (split screen has more than one)
         String text = "";          // visible text and descriptions (password fields are never included)
         boolean passwordField;     // any password field on screen
-        boolean secureWindow;      // a FLAG_SECURE window is on screen (or it couldn't be checked)
+        boolean secureWindow;      // a protected window is on screen (or it couldn't be checked)
         boolean deviceLocked;      // the tablet's own lock screen is up
     }
 

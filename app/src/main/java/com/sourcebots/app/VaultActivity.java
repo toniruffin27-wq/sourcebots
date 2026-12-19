@@ -31,8 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * v0.7.6: the secure hand-over panel for logins and cards. A FLAG_SECURE screen (no screenshots, no screen recording,
- * blank in Recents). Values are encrypted with an Android Keystore key (VaultStore). Bots only see placeholders.
+ * v0.7.6: the secure hand-over panel for logins and cards. Screenshots remain unrestricted across all windows. Values are encrypted with an Android Keystore key (VaultStore). Bots only see placeholders.
  * It closes itself whenever it leaves the screen, so it can only be opened again from the unlocked app.
  */
 public class VaultActivity extends Activity {
@@ -48,8 +47,6 @@ public class VaultActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
-        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
         dens = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences("sourcebots", MODE_PRIVATE);
         th = Theme.get("night".equals(prefs.getString("theme", "light")));
@@ -211,7 +208,6 @@ public class VaultActivity extends Activity {
     }
 
     private static void secure(AlertDialog d) {
-        if (d.getWindow() != null) d.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
     }
 
     private EditText field(LinearLayout parent, String hint, String val, boolean secret) {

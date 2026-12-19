@@ -45,7 +45,7 @@ import java.util.concurrent.Executors;
  * hides while SourceBots shows its lock, and stops when the tablet screen turns off.
  *
  * Hard lines (see HelperLogic): accessibility TEXT only. No OCR, no vision, no pictures sent anywhere. Never reads
- * password fields, secure (FLAG_SECURE) windows, the tablet's lock screen, or banking, payment and wallet apps or screens;
+ * password fields, secure (protected) windows, the tablet's lock screen, or banking, payment and wallet apps or screens;
  * there it says "I can't read this screen". To know whether a secure window is showing, it asks Android for a test
  * capture and throws it away unopened: a failure with "secure window" (or any failure) means it won't read.
  * It never taps, types or changes anything, and never keeps or logs what was on the screen.
@@ -141,9 +141,9 @@ public final class HelperService extends AccessibilityService {
         bubble.setTextSize(26);
         bubble.setTextColor(Color.BLACK);
         bubble.setGravity(Gravity.CENTER);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Color.parseColor("#FFF6E27A"), Color.parseColor("#FFC9A24A")});
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Color.parseColor("#FFD9A47A"), Color.parseColor("#FFC9824B")});
         g.setShape(GradientDrawable.OVAL);
-        g.setStroke((int) (2 * d), Color.parseColor("#FF6B4E16"));
+        g.setStroke((int) (2 * d), Color.parseColor("#FF5C3A1E"));
         bubble.setBackground(g);
         bubble.setElevation(8 * d);
         bubble.setContentDescription("SourceBots helper. Tap to open. Drag to move.");
@@ -153,12 +153,12 @@ public final class HelperService extends AccessibilityService {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
         GradientDrawable pg = new GradientDrawable();
-        pg.setColor(Color.parseColor("#F2141A2B"));
+        pg.setColor(Color.parseColor("#F20E1F19"));
         pg.setCornerRadius(16 * d);
-        pg.setStroke((int) (1.5f * d), Color.parseColor("#FFC9A24A"));
+        pg.setStroke((int) (1.5f * d), Color.parseColor("#FFC9824B"));
         panel.setBackground(pg);
         answer = new TextView(this);
-        answer.setTextColor(Color.parseColor("#FFF3E2B3"));
+        answer.setTextColor(Color.parseColor("#FFE3EEE9"));
         answer.setTextSize(15);
         answer.setText("Tap Read my screen, or Ask and say your question. I only read the text on the screen.");
         ScrollView sc = new ScrollView(this);
@@ -226,9 +226,9 @@ public final class HelperService extends AccessibilityService {
         t.setTextColor(Color.BLACK);
         t.setPadding((int) (10 * d), (int) (7 * d), (int) (10 * d), (int) (7 * d));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.parseColor("#FFD4AF37"));
+        g.setColor(Color.parseColor("#FFC9824B"));
         g.setCornerRadius(14 * d);
-        g.setStroke((int) d, Color.parseColor("#FF6B4E16"));
+        g.setStroke((int) d, Color.parseColor("#FF5C3A1E"));
         t.setBackground(g);
         t.setOnClickListener(v -> { v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); l.onClick(v); });
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -285,7 +285,7 @@ public final class HelperService extends AccessibilityService {
     interface SecureDone { void done(boolean secure); }
 
     /**
-     * Is a secure (FLAG_SECURE) window on screen? Android only says so through a capture request, so we make one and
+     * Is a secure (protected) window on screen? Android only says so through a capture request, so we make one and
      * close it at once without looking at it. A secure-window failure, any other failure, or Android older than 11 all
      * count as "secure", so the helper won't read.
      */

@@ -8,7 +8,8 @@ final class UpdateLogic {
     private UpdateLogic() {}
 
     static final String CERT_GSAI_SEVZ = "74e8ddb446ff9d8b98a80f271e848c950239ab4e4ff109f4c514355d0ea60683";
-    static final String CERT_SOURCEBOTS = "f449f737e0f64ec420e78c5b722640538e6855b3f8656b5958669f987cefcc18";
+    static final String CERT_LEGACY_SOURCEBOTS = "f449f737e0f64ec420e78c5b722640538e6855b3f8656b5958669f987cefcc18";
+    static final String CERT_SOURCEBOTS = CERT_GSAI_SEVZ;
 
     static final class App {
         final String label, pkg, defaultId, cert, namePrefix;

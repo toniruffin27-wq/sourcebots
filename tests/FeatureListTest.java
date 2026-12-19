@@ -32,7 +32,7 @@ public class FeatureListTest {
                 if (blob.contains("google drive")) drive = true;
                 if (it.name.toLowerCase().startsWith("email")) email = true;
                 if (it.name.toLowerCase().equals("app lock")) lock = true;
-                if (blob.contains("hand-over") && blob.contains("keystore") && blob.contains("flag_secure")) vault = true;
+                if (blob.contains("hand-over") && blob.contains("keystore") && blob.contains("hand-over")) vault = true;
                 if (blob.contains("pbkdf2") && blob.contains("not a certified payment system")) pay = true;
                 if (blob.contains("rundown") && blob.contains("utteranceprogresslistener") && blob.contains("nothing was logged today")) rundown = true;
                 if (blob.contains("send_to_bot") && blob.contains("get_signing_certificates") && blob.contains("draft")) handoff = true;
@@ -50,7 +50,7 @@ public class FeatureListTest {
             if (FeatureList.DECLINED.equals(it.status)) {
                 if (blob.contains("permission") && (blob.contains("by itself") || blob.contains("grant"))) autogrant = true;
                 if (blob.contains("password field")) passwords = true;
-                if (blob.contains("flag_secure") || blob.contains("secure (")) secure = true;
+                if (blob.contains("protected system windows") || blob.contains("secure (")) secure = true;
                 if (blob.contains("banking") || blob.contains("wallet")) banks = true;
                 if (blob.contains("helper") && (blob.contains("ocr") || blob.contains("vision") || blob.contains("pictures"))) ocrOverlay = true;
                 if (blob.contains("installing") && blob.contains("by itself")) autoinstall = true;

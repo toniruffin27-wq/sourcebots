@@ -1,2 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><color name="ic_bg">#FBF7EE</color></resources>
+<resources>
+    <color name="ic_bg">#0D2B6B</color>
+    <color name="sb_deep_blue">#0D2B6B</color>
+    <color name="sb_royal_blue">#1B4FBF</color>
+    <color name="sb_sky">#4B8DF0</color>
+    <color name="sb_sky_light">#8EC0FA</color>
+    <color name="sb_off_white">#FAF7F2</color>
+    <color name="sb_peach">#FFAD7A</color>
+    <color name="sb_peach_bold">#FF945E</color>
+    <color name="sb_gold">#E8B949</color>
+    <color name="sb_gold_deep">#D49B2A</color>
+</resources>

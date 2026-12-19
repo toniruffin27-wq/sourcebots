@@ -11,7 +11,7 @@ import android.graphics.drawable.Drawable;
 /** Programmatic gold sacred-geometry drawables (line art only). */
 public final class Sacred {
     private Sacred() {}
-    static final int GOLD_RGB = 0xD4AF37;
+    static final int GOLD_RGB = 0xE8B949;
 
     public enum Kind { FLOWER_OF_LIFE, METATRON, SEED_OF_LIFE, SRI_YANTRA, HEXAGRAM, DIVIDER }
 

@@ -313,7 +313,7 @@ final class FloatWindows {
         String top = stack.top();
         for (Win w : wins.values()) {
             boolean on = w.id.equals(top);
-            w.root.setBackground(a.rounded(a.th.dialogBg, on ? MainActivity.c("#FFD4AF37") : a.th.fieldStroke, 14));
+            w.root.setBackground(a.rounded(a.th.dialogBg, on ? MainActivity.c("#FFC9824B") : a.th.fieldStroke, 14));
             w.root.setElevation(a.dp(on ? 14 : 6));
             w.root.setAlpha(on ? 1f : 0.97f);
         }

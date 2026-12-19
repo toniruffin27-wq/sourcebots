@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission android:name="com.sourceai.permission.ECOSYSTEM_AUTH" android:protectionLevel="signature" />
+    <uses-permission android:name="com.sourceai.permission.ECOSYSTEM_AUTH" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -16,6 +18,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="SourceBots"
+        android:resizeableActivity="true"
         android:theme="@style/AppTheme">
         <activity android:name=".MainActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize"
@@ -23,6 +26,10 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.sourceai.action.ECOSYSTEM_HANDOFF" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
         <activity android:name=".ShareActivity" android:exported="true" android:label="SourceBots"
@@ -69,13 +76,25 @@
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/hands_service" />
         </service>
+            <provider
+            android:name=".EcosystemProvider"
+            android:authorities="com.sourcebots.app.ecosystem"
+            android:exported="true"
+            android:permission="com.sourceai.permission.ECOSYSTEM_AUTH" />
+        <receiver
+            android:name=".EcosystemEventReceiver"
+            android:exported="true"
+            android:permission="com.sourceai.permission.ECOSYSTEM_AUTH">
+            <intent-filter>
+                <action android:name="com.sourceai.action.ECOSYSTEM_EVENT" />
+            </intent-filter>
+        </receiver>
     </application>
     <queries>
         <package android:name="com.sourceai.sevz" />
+        <package android:name="com.source.hub" />
         <package android:name="com.unfiltered.chat" />
         <package android:name="com.termux" />
-        <package android:name="com.unfiltered.chat" />
-        <package android:name="com.sourceai.sevz" />
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>

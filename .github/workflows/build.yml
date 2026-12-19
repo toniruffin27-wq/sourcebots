@@ -8,6 +8,9 @@ permissions:
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
 env:
   APP_LABEL: SourceBots
   GRADLE_ARGS: ""
@@ -26,9 +29,14 @@ jobs:
         if: env.NEEDS_NDK == 'true'
         env:
           NEEDS_NDK: "false"
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1" > /dev/null
-      - name: Unit tests (parsing, verification, diff, sealed box, hands, schedules, share, brain pill, open dialogue, floating windows, helper bubble, what works page, secure hand-over, payments, rundown, hand-off, Source Voice, smooth voice text, Apple-style gold trim tokens, build policy, filter integrity, build guard, bot runtime, runtime HTTP API, app lock session)
         run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1" > /dev/null
+      - name: Unit tests (all suites + v0.8.13 SelfHealingCi, EcosystemBus, ZERO FLAG_SECURE, unified bold palette)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ut
+          curl -fsSL -o /tmp/json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/SealedBox.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/ShareLogic.java app/src/main/java/com/sourcebots/app/BrainCycle.java app/src/main/java/com/sourcebots/app/ModelCycle.java tests/ModelCycleTest.java tests/ShareLogicTest.java tests/BrainCycleTest.java tests/BuildLogicTest.java tests/BuildGuardTest.java tests/UpdateLogicTest.java tests/HandsLogicTest.java tests/SchedLogicTest.java
           java -cp /tmp/ut com.sourcebots.app.BuildLogicTest
           java -cp /tmp/ut com.sourcebots.app.BuildGuardTest
@@ -47,7 +55,6 @@ jobs:
           java -cp /tmp/ut com.sourcebots.app.HelperLogicTest
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/FeatureList.java tests/FeatureListTest.java
           java -cp /tmp/ut com.sourcebots.app.FeatureListTest
-          curl -fsSL -o /tmp/json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
           javac -d /tmp/ut -cp /tmp/ut:/tmp/json.jar app/src/main/java/com/sourcebots/app/DialogueStream.java tests/DialogueStreamTest.java
           java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.DialogueStreamTest
           javac -d /tmp/ut -cp /tmp/ut:/tmp/json.jar app/src/main/java/com/sourcebots/app/ConnSpec.java app/src/main/java/com/sourcebots/app/VaultLogic.java tests/VaultLogicTest.java tests/VaultConnTest.java
@@ -63,20 +70,23 @@ jobs:
           java -cp /tmp/ut com.sourcebots.app.HandoffTest
           TZ=America/New_York java -cp /tmp/ut com.sourcebots.app.SchedLogicTest
           TZ=UTC java -cp /tmp/ut com.sourcebots.app.SchedLogicTest
-          javac -d /tmp/ut app/src/main/java/com/sourcebots/app/SuiteStyle.java app/src/main/java/com/sourcebots/app/VoiceText.java app/src/main/java/com/sourcebots/app/SourceVoice.java tests/VoiceTextTest.java tests/SourceVoiceTest.java tests/ThemeTokensTest.java
+          javac -d /tmp/ut app/src/main/java/com/sourcebots/app/AppVersion.java app/src/main/java/com/sourcebots/app/SuiteStyle.java app/src/main/java/com/sourcebots/app/VoiceText.java app/src/main/java/com/sourcebots/app/SourceVoice.java tests/VoiceTextTest.java tests/SourceVoiceTest.java tests/ThemeTokensTest.java
           java -cp /tmp/ut com.sourcebots.app.VoiceTextTest
           java -cp /tmp/ut com.sourcebots.app.SourceVoiceTest
           java -cp /tmp/ut com.sourcebots.app.ThemeTokensTest
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/BuildPolicy.java app/src/main/java/com/sourcebots/app/Actions.java tests/BuildPolicyTest.java tests/FilterIntegrityTest.java
           java -cp /tmp/ut com.sourcebots.app.BuildPolicyTest
           java -cp /tmp/ut com.sourcebots.app.FilterIntegrityTest
-          javac -d /tmp/ut -cp /tmp/ut:/tmp/json.jar app/src/main/java/com/sourcebots/app/BotRuntime.java app/src/main/java/com/sourcebots/app/BotHttpServer.java app/src/main/java/com/sourcebots/app/LockSession.java tests/BotRuntimeTest.java tests/BotHttpServerTest.java
+          javac -d /tmp/ut -cp /tmp/ut:/tmp/json.jar app/src/main/java/com/sourcebots/app/AppVersion.java app/src/main/java/com/sourcebots/app/SelfHealingCi.java app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/EcosystemTrust.java app/src/main/java/com/sourcebots/app/EcosystemQuery.java app/src/main/java/com/sourcebots/app/EcosystemBusLogic.java app/src/main/java/com/sourcebots/app/LongMemory.java app/src/main/java/com/sourcebots/app/DeletionAudit.java app/src/main/java/com/sourcebots/app/PdfText.java app/src/main/java/com/sourcebots/app/BotRuntime.java app/src/main/java/com/sourcebots/app/BotHttpServer.java app/src/main/java/com/sourcebots/app/LockSession.java tests/BotRuntimeTest.java tests/BotHttpServerTest.java tests/SelfHealingCiTest.java tests/EcosystemBusTest.java
           java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.BotRuntimeTest
           java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.BotHttpServerTest
+          java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.SelfHealingCiTest
+          java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.EcosystemBusTest
       - name: Signing key from secrets
         env:
           KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
         run: |
+          set -euo pipefail
           if [ -z "$KS_B64" ]; then echo "::error::SIGNING_KEYSTORE_B64 secret missing"; exit 1; fi
           printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
       - name: Build release APK
@@ -85,26 +95,30 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-        run: chmod +x gradlew && ./gradlew --no-daemon -Dorg.gradle.workers.max=4 assembleRelease bundleRelease $GRADLE_ARGS
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon -Dorg.gradle.workers.max=4 assembleRelease bundleRelease $GRADLE_ARGS
       - name: Check and name APK
         id: apk
         run: |
+          set -euo pipefail
           AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           VN=$($AAPT dump badging "$APK" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
           $AAPT dump badging "$APK" | grep -E "^package|native-code" || true
           SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
           $SIGNER verify --print-certs "$APK" | grep -i sha-256 || true
-          OUT="${APP_LABEL}-v${VN}-${GITHUB_RUN_NUMBER}.apk"
+          OUT="${APP_LABEL}-v${VN}.apk"
           cp "$APK" "$OUT"
           AAB=$(ls app/build/outputs/bundle/release/*.aab 2>/dev/null | head -1)
           if [ -n "$AAB" ]; then cp "$AAB" "${OUT%.apk}.aab"; echo "aab=${OUT%.apk}.aab" >> "$GITHUB_OUTPUT"; fi
           sha256sum "$OUT" ${AAB:+"${OUT%.apk}.aab"}
           echo "file=$OUT" >> "$GITHUB_OUTPUT"
-          echo "tag=v${VN}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VN}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.apk.outputs.tag }}
+          name: ${{ steps.apk.outputs.tag }}-${{ github.run_number }}
           path: |
             ${{ steps.apk.outputs.file }}
             ${{ steps.apk.outputs.aab }}
@@ -113,6 +127,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.apk.outputs.tag }}" "${{ steps.apk.outputs.file }}" ${{ steps.apk.outputs.aab }} \
-            --target "$GITHUB_SHA" --title "${{ steps.apk.outputs.tag }}" \
-            --notes "Built by GitHub Actions from ${GITHUB_SHA}. $(git log -1 --pretty=%s | head -c 300)"
+          set -euo pipefail
+          TAG="${{ steps.apk.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.apk.outputs.file }}" ${{ steps.apk.outputs.aab }} --clobber
+          else
+            gh release create "$TAG" "${{ steps.apk.outputs.file }}" ${{ steps.apk.outputs.aab }} \
+              --target "$GITHUB_SHA" --title "SourceBots $TAG" \
+              --notes "SourceBots $TAG built cleanly from ${GITHUB_SHA}. $(git log -1 --pretty=%s | head -c 300)"
+          fi

@@ -70,7 +70,7 @@ final class BotHttpServer {
             if (p.length == 3 && "bots".equals(p[1]) && "DELETE".equals(method)) {   // v0.8.10: confirmed delete only
                 boolean conf = "true".equals(qp.get("confirmed")) || in.optBoolean("confirmed", false);
                 if (!conf) return ok(409, err("Delete refused: add confirmed=true to delete this bot."));
-                return ok(200, rt.deleteBot(p[2], true));
+                return ok(200, rt.deleteBot(p[2], true, qp.containsKey("method") ? qp.get("method") : DeletionAudit.API, qp.containsKey("via") ? qp.get("via") : "runtime API"));   // v0.8.12: confirmation method audited
             }
             if (p.length == 4 && "bots".equals(p[1])) {
                 String id = p[2], what = p[3];
@@ -108,6 +108,15 @@ final class BotHttpServer {
             }
             if (p.length == 2 && "turns".equals(p[1]) && "GET".equals(method)) { JSONArray a = new JSONArray(); for (JSONObject r : rt.recentTurns(qp.get("botId"), (int) lng(qp.get("limit")))) a.put(r); return ok(200, new JSONObject().put("turns", a)); }
             if (p.length == 2 && "reports".equals(p[1]) && "GET".equals(method)) { JSONArray a = new JSONArray(); for (JSONObject r : rt.reports((int) lng(qp.get("limit")))) a.put(r); return ok(200, new JSONObject().put("reports", a)); }
+            // v0.8.12: shared long-term personal memory, cross-bot transcript search, in-flight turns, readable deletion audit, ecosystem status
+            if (p.length == 2 && "memory".equals(p[1]) && "POST".equals(method)) {
+                LongMemory.Record r = EcosystemQuery.remember(rt, in.optString("scope", LongMemory.SHARED), in.optString("kind", "note"), in.optString("text"), in.optLong("createdAt"), in.optString("source", "runtime-api"));
+                return ok(201, r.json());
+            }
+            if (p.length == 3 && "memory".equals(p[1]) && "DELETE".equals(method)) return EcosystemQuery.forget(rt, p[2]) ? ok(200, new JSONObject().put("forgotten", p[2])) : ok(404, err("No memory " + p[2] + "."));
+            String[][] tables = {{"memory", "memory"}, {"transcripts", "transcripts"}, {"inflight", "inflight"}, {"deletions", "deletions"}, {"ecosystem", "status"}};
+            if ("GET".equals(method) && p.length == 2) for (String[] t : tables) if (t[0].equals(p[1]))
+                return ok(200, new JSONObject().put(t[0], EcosystemQuery.query(rt, t[1], qp, java.util.TimeZone.getDefault()).json()));
             return ok(404, err("Unknown endpoint " + method + " " + path));
         } catch (BotRuntime.RuntimeError e) { return ok(e.http, err(e.getMessage())); }
         catch (Exception e) { return ok(400, err(String.valueOf(e.getMessage()))); }
