@@ -20,18 +20,18 @@ public final class SuiteStyle {
     public static final float BUTTON_HEIGHT = 44f;   // 2 x RADIUS_BUTTON: buttons are true pills
 
     // ---- Metallic gold trim ----
-    public static final int[] GOLD_TRIM = {0xFFFFF0B8, 0xFFE8B949, 0xFFD49B2A, 0xFF9C6D18};
+    public static final int[] GOLD_TRIM = {0xFFE6CB8A, 0xFFD4AF5A, 0xFFC69D45, 0xFFA8813A};
     public static final float[] GOLD_TRIM_POS = {0f, 0.35f, 0.7f, 1f};
     public static final float TRIM_DP = 1.5f, TRIM_THIN_DP = 1.25f;
     /** Subtle inner highlight just inside the trim. */
     public static final int TRIM_HIGHLIGHT = 0x73FFFFFF;
     public static final float TRIM_HIGHLIGHT_DP = 0.6f;
     /** Gold fill for primary buttons (top to bottom). */
-    public static final int[] GOLD_FILL = {0xFFF4CE6A, 0xFFE8B949, 0xFFD49B2A};
+    public static final int[] GOLD_FILL = {0xFFE0C07A, 0xFFD4AF5A, 0xFFC69D45};
 
     // ---- v0.8.11 Part 9: lock screen finish (Great Source AI lock style, soft light peach at the bottom of the gradient) ----
     /** Soft light peach the lock gradient settles into at the very bottom (same as the day sky's last stop). */
-    public static final int LOCK_PEACH_BOTTOM = 0xFFFF945E;
+    public static final int LOCK_PEACH_BOTTOM = 0xFFE8A882;
     /** Peach starts this far down the screen (0 = top, 1 = bottom). */
     public static final float LOCK_PEACH_FROM = 0.6f;
     /** By night the peach is a soft glow (alpha out of 255) so the dark lock card and gold keys keep their contrast. */

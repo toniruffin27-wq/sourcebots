@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Same symbol as before (two triangles, ring, little robot face); gold shades deepened so it reads on the sky-to-peach background -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#E8B949" android:strokeWidth="3.5" android:fillColor="#260D2B6B"
-        android:pathData="M54,18L84,35.5V72.5L54,90L24,72.5V35.5Z" />
-    <path android:strokeColor="#FFF0B8" android:strokeWidth="1.8" android:fillColor="#00000000"
-        android:pathData="M54,28L75,40.5V67.5L54,80L33,67.5V40.5Z" />
-    <path android:fillColor="#E8B949"
-        android:pathData="M54,43L63,48.2V59.8L54,65L45,59.8V48.2Z" />
+    <path android:strokeColor="#C69D45" android:strokeWidth="2.6" android:fillColor="#00000000" android:pathData="M54,30 L74.8,66 L33.2,66 Z" />
+    <path android:strokeColor="#C69D45" android:strokeWidth="2.6" android:fillColor="#00000000" android:pathData="M54,78 L33.2,42 L74.8,42 Z" />
+    <path android:strokeColor="#D4AF5A" android:strokeWidth="1.6" android:fillColor="#00000000" android:pathData="M54,26 a28,28 0 1,0 0.01,0" />
+    <path android:fillColor="#9A741E" android:pathData="M48,50 h12 v10 h-12 z M50.5,53 h2 v2 h-2 z M55.5,53 h2 v2 h-2 z" android:fillType="evenOdd" />
+    <path android:fillColor="#9A741E" android:pathData="M53,46 h2 v4 h-2 z" />
+    <path android:fillColor="#C69D45" android:pathData="M54,52.2a1.8,1.8 0 1,0 0.01,0" />
 </vector>

@@ -121,10 +121,10 @@ public final class HandsService extends AccessibilityService {
             overlay.setGravity(Gravity.CENTER_VERTICAL);
             overlay.setPadding((int) (12 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
             GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.parseColor("#F00E1F19"), Color.parseColor("#F007120E")});
-            g.setCornerRadius(18 * d); g.setStroke((int) d, Color.parseColor("#E8B949"));
+            g.setCornerRadius(18 * d); g.setStroke((int) d, Color.parseColor("#D4AF5A"));
             overlay.setBackground(g);
             overlayText = new TextView(this);
-            overlayText.setTextColor(Color.parseColor("#FFF0B8")); overlayText.setTextSize(13); overlayText.setMaxLines(3);
+            overlayText.setTextColor(Color.parseColor("#E6CB8A")); overlayText.setTextSize(13); overlayText.setMaxLines(3);
             overlay.addView(overlayText, new LinearLayout.LayoutParams((int) (260 * d), LinearLayout.LayoutParams.WRAP_CONTENT));
             Button stop = new Button(this);
             stop.setText("STOP"); stop.setTextColor(Color.WHITE); stop.setAllCaps(true);

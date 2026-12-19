@@ -132,7 +132,7 @@ final class BuildUi {
             cb.setText((i + 1) + ". " + steps[i][0]);
             cb.setTextColor(a.th.dialogText);
             cb.setTextSize(14);
-            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(MainActivity.c("#E8B949")));
+            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(MainActivity.c("#D4AF5A")));
             cb.setChecked(prefs.getBoolean(k, false));
             cb.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean(k, on).apply());
             box.addView(cb);

@@ -15,7 +15,7 @@ import android.graphics.drawable.RippleDrawable;
 
 /**
  * v0.8.6: Apple-style rounded shape with a crisp metallic gold trim. The trim is a real multi-stop gradient stroke
- * (#F4F8F6 -> #FFF0B8 -> #A9B8B2 -> #7E8C87) drawn with an anti-aliased Paint at the screen's full density (vector, so it
+ * (#F4F8F6 -> #E6CB8A -> #A9B8B2 -> #7E8C87) drawn with an anti-aliased Paint at the screen's full density (vector, so it
  * stays sharp on the Tab S11's high-DPI display and on 4K captures), plus a thin inner highlight. Fill may be one colour
  * or a top-to-bottom gradient; a transparent fill gives a trim-only frame.
  */

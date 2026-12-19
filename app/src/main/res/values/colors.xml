@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_bg">#0D2B6B</color>
-    <color name="sb_deep_blue">#0D2B6B</color>
-    <color name="sb_royal_blue">#1B4FBF</color>
-    <color name="sb_sky">#4B8DF0</color>
-    <color name="sb_sky_light">#8EC0FA</color>
-    <color name="sb_off_white">#FAF7F2</color>
-    <color name="sb_peach">#FFAD7A</color>
-    <color name="sb_peach_bold">#FF945E</color>
-    <color name="sb_gold">#E8B949</color>
-    <color name="sb_gold_deep">#D49B2A</color>
+    <color name="ic_bg">#B8D9F2</color>
+    <color name="sb_baby_blue">#B8D9F2</color>
+    <color name="sb_baby_blue_soft">#D3E7F7</color>
+    <color name="sb_off_white">#F7F3EA</color>
+    <color name="sb_soft_gold">#EFE1BD</color>
+    <color name="sb_peach_light">#F8DFC9</color>
+    <color name="sb_peach">#F3C4A2</color>
+    <color name="sb_peach_deep">#E8A882</color>
+    <color name="sb_gold">#D4AF5A</color>
+    <color name="sb_gold_deep">#C69D45</color>
 </resources>

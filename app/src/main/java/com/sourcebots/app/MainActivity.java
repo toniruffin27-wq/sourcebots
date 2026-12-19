@@ -65,7 +65,7 @@ import java.util.regex.Pattern;
  * Bots can email, post, buy, delete and run Connections; v0.8.2: Buy and Delete run right away on request, like Post and Do.
  */
 public class MainActivity extends Activity {
-    static final String GOLD = "#E8B949";
+    static final String GOLD = "#D4AF5A";
     static final int REQ_FLOAT_PIC = 16;
     static final int REQ_PHOTO = 11, REQ_VOICE = 12, REQ_DEL_FILE = 13, REQ_CLIP_PICS = 14, REQ_DRIVE_UP = 15;
     static final Pattern SECRET = Pattern.compile("(?i)\\b(password|passcode|passwd|pin|otp|one[- ]time code|security code|cvv|cvc)\\b\\s*(is|:|=)\\s*\\S+");
@@ -1351,18 +1351,18 @@ public class MainActivity extends Activity {
             });
             card.setClipToOutline(true);
             card.setForeground(new GoldTrim(dens, new int[]{Color.TRANSPARENT}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
-            return c("#FFF0B8");
+            return c("#E6CB8A");
         }
         if ("parchment".equals(style)) {
             card.setBackground(new GoldTrim(dens, new int[]{c("#FFFFFF"), c("#FAF7F2")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
-            return c("#0D2B6B");
+            return c("#2A1A04");
         }
         if ("outline".equals(style)) {
             card.setBackground(rounded(th.night ? c("#99000000") : c("#E6FFFFFF"), c(GOLD), SuiteStyle.RADIUS_CARD));
             return th.night ? c("#FAF7F2") : th.fieldText;
         }
-        card.setBackground(new GoldTrim(dens, new int[]{c("#F4CE6A"), c("#FFF0B8")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
-        return c("#0D2B6B");
+        card.setBackground(new GoldTrim(dens, new int[]{c("#E0C07A"), c("#E6CB8A")}, SuiteStyle.RADIUS_CARD, SuiteStyle.TRIM_DP));
+        return c("#2A1A04");
     }
 
     // ===== Tasks (all bots, filter by status) =====
@@ -3427,7 +3427,7 @@ public class MainActivity extends Activity {
             else if (id == 41) lockNow();
             else if (id == 42) showRuntimePanel();
             else if (id == 1) show("works");
-            else showThemed(themedDialog("About").setView(wrap(withText("" + AppVersion.LABEL + " — " + AppVersion.HARDWARE + ".\nNew in 0.8.13: Autonomous Self-Healing CI loop, unified signing key & single-ecosystem EcosystemBus/Provider, bold deep-blue to warm-peach palette with metallic gold trim & hexagonal command-deck icons, unrestricted screenshots, PDF parsing, queued-turn persistence, and readable deletion audit.\nNew in 0.7.9: Great Source can send something to a named bot (\"send that to my bot Robert\"). After the app lock it goes to the nearest bot name, or asks which bot. It starts the bot only if Android confirms it came from the real Great Source app and you allowed it in Permissions; otherwise it waits as a draft for SEND. Buy, Delete, Install, Hands, Termux and app builds still stop for your tap.\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("" + AppVersion.LABEL + " — " + AppVersion.HARDWARE + ".\nNew in 0.8.13: Autonomous Self-Healing CI loop, unified signing key & single-ecosystem EcosystemBus/Provider, metallic gold trim & hexagonal command-deck icons.\nNew in 0.8.14: the classic Source pastel look is back: a very pastel baby-blue band at the top flowing into off-white/cream, soft gold and light peach that deepens toward the bottom, with metallic gold Sri Yantra and Star Tetrahedrons slowly rotating clockwise and counterclockwise in the background, and the matching classic launcher icon, unrestricted screenshots, PDF parsing, queued-turn persistence, and readable deletion audit.\nNew in 0.7.9: Great Source can send something to a named bot (\"send that to my bot Robert\"). After the app lock it goes to the nearest bot name, or asks which bot. It starts the bot only if Android confirms it came from the real Great Source app and you allowed it in Permissions; otherwise it waits as a draft for SEND. Buy, Delete, Install, Hands, Termux and app builds still stop for your tap.\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
@@ -4153,7 +4153,7 @@ public class MainActivity extends Activity {
 
     private View hexagramView() {
         View v = new View(this);
-        v.setBackground(new Sacred.Art(Sacred.Kind.HEXAGRAM, 0.95f, Sacred.Place.CENTER, 0.9f, dens, 1.2f, th.night ? 0xE8B949 : 0xD49B2A));
+        v.setBackground(new Sacred.Art(Sacred.Kind.HEXAGRAM, 0.95f, Sacred.Place.CENTER, 0.9f, dens, 1.2f, th.night ? 0xD4AF5A : 0xC69D45));
         v.setLayoutParams(new LinearLayout.LayoutParams(dp(13), dp(13)));
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return v;

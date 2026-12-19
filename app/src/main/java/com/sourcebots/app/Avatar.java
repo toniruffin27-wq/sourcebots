@@ -23,13 +23,13 @@ final class Avatar extends Drawable {
     static final String[] COLORS = {"gold", "ivory", "navy", "amethyst", "emerald", "ruby", "bronze", "onyx"};
     static final String[] COLOR_NAMES = {"Gold", "Ivory", "Navy", "Amethyst", "Emerald", "Ruby", "Bronze", "Onyx"};
     private static final int[][] FILLS = {
-            {0xFFF4CE6A, 0xFFD49B2A}, {0xFFFFFFFF, 0xFFFAF7F2}, {0xFF1A2C66, 0xFF081C4A}, {0xFF6E2CA0, 0xFF2E0F4A},
-            {0xFF2A8A60, 0xFF0F3E2A}, {0xFFA8321C, 0xFF4A1208}, {0xFFD49B2A, 0xFF5C3A1E}, {0xFF2A2A33, 0xFF081C4A}};
+            {0xFFE0C07A, 0xFFC69D45}, {0xFFFFFFFF, 0xFFFAF7F2}, {0xFF1A2C66, 0xFF081C4A}, {0xFF6E2CA0, 0xFF2E0F4A},
+            {0xFF2A8A60, 0xFF0F3E2A}, {0xFFA8321C, 0xFF4A1208}, {0xFFC69D45, 0xFF5C3A1E}, {0xFF2A2A33, 0xFF081C4A}};
 
     // v0.6 shapes + free colour
     static final String[] SHAPES = {"circle", "rounded", "hexagon", "diamond", "star", "octagon", "shield", "triangle"};
     static final String[] SHAPE_NAMES = {"Circle", "Rounded square", "Hexagon", "Diamond", "Star", "Octagon", "Shield", "Triangle"};
-    static final String[] PRESET_HEX = {"#E8B949", "#F4CE6A", "#1A2C66", "#6E2CA0", "#2A8A60", "#A8321C", "#C2185B", "#00838F", "#EF6C00", "#455A64", "#F5F5F5", "#111111"};
+    static final String[] PRESET_HEX = {"#D4AF5A", "#E0C07A", "#1A2C66", "#6E2CA0", "#2A8A60", "#A8321C", "#C2185B", "#00838F", "#EF6C00", "#455A64", "#F5F5F5", "#111111"};
 
     /** "#RRGGBB" (exactly 6 hex digits) or null. */
     static Integer parseHex(String h) {
@@ -74,7 +74,7 @@ final class Avatar extends Drawable {
     static String colorName(String c) { for (int i = 0; i < COLORS.length; i++) if (COLORS[i].equals(c)) return COLOR_NAMES[i]; return "Gold"; }
     static int[] fill(String color) { for (int i = 0; i < COLORS.length; i++) if (COLORS[i].equals(color)) return FILLS[i]; return FILLS[0]; }
     /** Gold on dark discs, deep bronze on the light ones. */
-    static int ink(String color) { return "gold".equals(color) || "ivory".equals(color) ? 0xFF0D2B6B : 0xFFF4CE6A; }
+    static int ink(String color) { return "gold".equals(color) || "ivory".equals(color) ? 0xFF2A1A04 : 0xFFE0C07A; }
 
     private final String glyph, color, initial;
     private String shape = "circle"; private Integer hexColor = null;
@@ -116,7 +116,7 @@ final class Avatar extends Drawable {
             p.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r, f[0], f[1], Shader.TileMode.CLAMP));
             c.drawPath(sp, p);
             p.setShader(null);
-            int ink = hexColor != null ? (light(hexColor) ? 0xFF0D2B6B : 0xFFF4CE6A) : ink(color);
+            int ink = hexColor != null ? (light(hexColor) ? 0xFF2A1A04 : 0xFFE0C07A) : ink(color);
             Rect inner = new Rect((int) (cx - r * 0.78f), (int) (cy - r * 0.78f), (int) (cx + r * 0.78f), (int) (cy + r * 0.78f));
             Sacred.Kind k = null;
             if ("seed".equals(glyph)) k = Sacred.Kind.SEED_OF_LIFE;
@@ -151,7 +151,7 @@ final class Avatar extends Drawable {
         Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(Math.max(1f, 1.5f * density));
-        rim.setColor(0xFFE8B949);
+        rim.setColor(0xFFD4AF5A);
         c.drawPath(sp, rim);
     }
 

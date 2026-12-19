@@ -2,12 +2,12 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
     <!-- SourceBots hexagonal command-deck emblem in metallic gold -->
-    <path android:strokeColor="#E8B949" android:strokeWidth="3.2" android:fillColor="#1A0D2B6B"
+    <path android:strokeColor="#D4AF5A" android:strokeWidth="3.2" android:fillColor="#33D4AF5A"
         android:pathData="M48,6L84,27V69L48,90L12,69V27Z" />
-    <path android:strokeColor="#FFF0B8" android:strokeWidth="1.6" android:fillColor="#00000000"
+    <path android:strokeColor="#E6CB8A" android:strokeWidth="1.6" android:fillColor="#00000000"
         android:pathData="M48,15L76,31.5V64.5L48,81L20,64.5V31.5Z" />
-    <path android:strokeColor="#E8B949" android:strokeWidth="2.4" android:fillColor="#00000000"
+    <path android:strokeColor="#D4AF5A" android:strokeWidth="2.4" android:fillColor="#00000000"
         android:pathData="M48,28L65,38V58L48,68L31,58V38Z" />
-    <path android:fillColor="#E8B949"
+    <path android:fillColor="#D4AF5A"
         android:pathData="M48,40L55,44V52L48,56L41,52V44Z" />
 </vector>
