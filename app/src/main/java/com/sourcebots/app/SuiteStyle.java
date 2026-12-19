@@ -31,7 +31,7 @@ public final class SuiteStyle {
 
     // ---- v0.8.11 Part 9: lock screen finish (Great Source AI lock style, soft light peach at the bottom of the gradient) ----
     /** Soft light peach the lock gradient settles into at the very bottom (same as the day sky's last stop). */
-    public static final int LOCK_PEACH_BOTTOM = 0xFFE8A882;
+    public static final int LOCK_PEACH_BOTTOM = 0xFFAE5B35;
     /** Peach starts this far down the screen (0 = top, 1 = bottom). */
     public static final float LOCK_PEACH_FROM = 0.6f;
     /** By night the peach is a soft glow (alpha out of 255) so the dark lock card and gold keys keep their contrast. */

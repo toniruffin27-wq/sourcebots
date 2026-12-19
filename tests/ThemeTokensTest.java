@@ -11,11 +11,11 @@ public class ThemeTokensTest {
 
     public static void main(String[] x) throws Exception {
         // Version & zero UNTESTED
-        eq(AppVersion.NAME, "0.8.14", "AppVersion.NAME");
-        eq(AppVersion.CODE, 34, "AppVersion.CODE");
+        eq(AppVersion.NAME, "0.8.15", "AppVersion.NAME");
+        eq(AppVersion.CODE, 35, "AppVersion.CODE");
         ok(!AppVersion.LABEL.toUpperCase().contains("UNTESTED") && !AppVersion.HARDWARE.toUpperCase().contains("UNTESTED"), "zero UNTESTED in AppVersion");
         String gradle = f("app/build.gradle");
-        ok(gradle.contains("versionCode 34") && gradle.contains("versionName '0.8.14'"), "build.gradle matches AppVersion 0.8.14 / vc34");
+        ok(gradle.contains("versionCode 35") && gradle.contains("versionName '0.8.15'"), "build.gradle matches AppVersion 0.8.15 / vc35");
 
         // Apple-style type & roundness + monospace telemetry font
         eq(SuiteStyle.FONT_TEXT, "sans-serif", "body font");
@@ -53,38 +53,57 @@ public class ThemeTokensTest {
         ok(ui.contains("new GoldTrim(dens, new int[]{Color.TRANSPARENT}, radiusDp"), "frames use the gold trim");
         ok(styles.contains("<item name=\"android:fontFamily\">sans-serif</item>") && styles.contains("<item name=\"android:textAllCaps\">false</item>"), "app theme font + no all-caps");
 
-        String[] classic = {"#B8D9F2", "#D3E7F7", "#F7F3EA", "#EFE1BD", "#F8DFC9", "#F3C4A2", "#E8A882"};
+        // v0.8.15 Kate-approved v7: ZERO BLUE, exact velvety matte gold -> light-to-dark matte peach stops
+        String[] v7 = {"#D6B874", "#DFC68E", "#E7BF9C", "#DC9E74", "#C97B50", "#AE5B35"};
+        String[] v7off = {"0.00", "0.22", "0.42", "0.62", "0.82", "1.00"};
         int last = -1;
-        for (String hex : classic) { int at = theme.indexOf("c(\"" + hex + "\")"); ok(at > last, "Theme day sky has classic stop " + hex + " in order"); last = at; }
-        ok(theme.contains("skyPos = new float[]{0f, 0.15f, 0.30f, 0.48f, 0.66f, 0.83f, 1f}"), "baby-blue band ends at ~15-16% of the height");
-        String[] darkBlue = {"#0D2B6B", "#1B4FBF", "#14398C", "#12337D", "#204A9E", "#0A2052", "#081A42", "#BEE4FA", "#FFC29E"};
+        for (String hex : v7) { int at = theme.indexOf("c(\"" + hex + "\")"); ok(at > last, "Theme day sky has v7 stop " + hex + " in order"); last = at; }
+        ok(theme.contains("skyPos = new float[]{0f, 0.22f, 0.42f, 0.62f, 0.82f, 1f}"), "v7 stop positions 0, 0.22, 0.42, 0.62, 0.82, 1");
+        String[] darkBlue = {"#0D2B6B", "#1B4FBF", "#14398C", "#12337D", "#204A9E", "#0A2052", "#081A42", "#BEE4FA", "#FFC29E", "#B8D9F2", "#D3E7F7", "#7EC8F0"};
         String bgSky = f("app/src/main/res/drawable/bg_sky.xml"), launchBg = f("app/src/main/res/drawable/ic_launcher_bg.xml"), launchFg = f("app/src/main/res/drawable/ic_launcher_fg.xml");
+        String colors = f("app/src/main/res/values/colors.xml"), popup = f("app/src/main/res/drawable/bg_popup.xml");
         for (String hex : darkBlue) {
-            ok(!theme.toUpperCase().contains(hex), "no dark blue " + hex + " in Theme");
-            ok(!bgSky.toUpperCase().contains(hex), "no dark blue " + hex + " in window background");
-            ok(!launchBg.toUpperCase().contains(hex), "no dark blue " + hex + " in launcher background");
-            ok(!styles.toUpperCase().contains(hex), "no dark blue " + hex + " in styles");
+            ok(!theme.toUpperCase().contains(hex), "no blue " + hex + " in Theme");
+            ok(!bgSky.toUpperCase().contains(hex), "no blue " + hex + " in window background");
+            ok(!launchBg.toUpperCase().contains(hex), "no blue " + hex + " in launcher background");
+            ok(!launchFg.toUpperCase().contains(hex), "no blue " + hex + " in launcher foreground");
+            ok(!styles.toUpperCase().contains(hex), "no blue " + hex + " in styles");
+            ok(!colors.toUpperCase().contains(hex), "no blue " + hex + " in colors");
         }
-        for (String hex : classic) { ok(bgSky.contains(hex), "window background has classic stop " + hex); ok(launchBg.contains(hex), "launcher background has classic stop " + hex); }
-        ok(launchBg.contains("android:offset=\"0.15\""), "launcher baby-blue band ~15%");
-        ok(styles.contains("#B8D9F2") && !styles.contains("#7EC8F0"), "status bar is pastel baby blue");
-        ok(launchFg.contains("M54,30 L74.8,66 L33.2,66 Z") && launchFg.contains("M54,78 L33.2,42 L74.8,42 Z"), "launcher keeps the classic gold Star Tetrahedron symbol");
-        ok(!launchFg.contains("#0D2B6B"), "launcher foreground has no dark blue");
-        eq(Integer.toHexString(SuiteStyle.LOCK_PEACH_BOTTOM), "ffe8a882", "lock bottom is the classic richer peach");
-        eq(Integer.toHexString(SuiteStyle.lockPeach(false)), "ffe8a882", "day lock peach opaque");
-        ok((SuiteStyle.lockPeach(true) >>> 24) == SuiteStyle.LOCK_PEACH_NIGHT_ALPHA && (SuiteStyle.lockPeach(true) & 0xFFFFFF) == 0xE8A882, "night lock peach is a soft glow");
+        for (int i = 0; i < v7.length; i++) {
+            String item = "android:offset=\"" + v7off[i] + "\" android:color=\"" + v7[i] + "\"";
+            ok(bgSky.contains(item), "window background v7 " + item);
+            ok(launchBg.contains(item), "launcher background v7 " + item);
+        }
+        ok(styles.contains("#D6B874") && styles.contains("#AE5B35"), "status bar v7 gold, navigation bar v7 dark peach");
+        ok(colors.contains("#D6B874") && colors.contains("#AE5B35") && colors.contains("#7D5512") && colors.contains("#A47620") && colors.contains("#E2BE62"), "color tokens are the v7 stops and engraved gold");
+        ok(popup.contains("#D6B874") && popup.contains("#AE5B35"), "popup background uses v7 stops");
+        // launcher emblem: engraved gold Sri Yantra
+        ok(launchFg.contains("Sri Yantra") && launchFg.contains("#7D5512") && launchFg.contains("#A47620") && launchFg.contains("#E2BE62"), "launcher foreground is the engraved gold Sri Yantra");
+        ok(launchFg.contains(" Q"), "launcher Sri Yantra has lotus petals");
+        int tris = 0, at = 0; while ((at = launchFg.indexOf(" Z", at)) >= 0) { tris++; at += 2; }
+        ok(tris >= 9 * 3, "launcher Sri Yantra draws the 9 interlocking triangles (engraved in 3 passes)");
+        eq(Integer.toHexString(SuiteStyle.LOCK_PEACH_BOTTOM), "ffae5b35", "lock bottom is the v7 rich dark matte peach");
+        eq(Integer.toHexString(SuiteStyle.lockPeach(false)), "ffae5b35", "day lock peach opaque");
+        ok((SuiteStyle.lockPeach(true) >>> 24) == SuiteStyle.LOCK_PEACH_NIGHT_ALPHA && (SuiteStyle.lockPeach(true) & 0xFFFFFF) == 0xAE5B35, "night lock peach is a soft glow");
 
-        // v0.8.14 rotating metallic gold sacred geometry in the background layer
+        // v0.8.15: six crisp STATIC fine-line engraved gold symbols, no rotation
         String bdSrc = f("app/src/main/java/com/sourcebots/app/Backdrop.java");
-        ok(bdSrc.contains("drawRotatingGeometry") && bdSrc.contains("drawSriYantra") && bdSrc.contains("drawStarTetrahedron"), "background draws Sri Yantra and Star Tetrahedrons");
-        ok(bdSrc.contains("float cw = (sec * 6f)") && bdSrc.contains("float ccw = (-sec * 4.5f)"), "geometry rotates clockwise and counterclockwise");
-        ok(bdSrc.contains("scheduleSelf(tick") && bdSrc.contains("SystemClock.uptimeMillis()"), "rotation animates continuously");
-        ok(bdSrc.contains("0xFFD4AF5A") && bdSrc.contains("0xFFC69D45"), "geometry is matte gold");
-        ok(!bdSrc.contains("Sacred.Kind.FLOWER_OF_LIFE") && !bdSrc.contains("Sacred.Kind.SRI_YANTRA"), "static cached geometry replaced by the live rotating layer");
-
-        // launcher icon uses the unified matte gold
-        ok(launchFg.contains("#D4AF5A") || launchFg.contains("#C69D45"), "launcher symbol in matte gold");
-        ok(f("app/src/main/res/values/colors.xml").contains("#B8D9F2") && f("app/src/main/res/values/colors.xml").contains("#E8A882"), "color tokens use unified stops");
+        String geo = f("app/src/main/java/com/sourcebots/app/SacredGeometry.java");
+        ok(bdSrc.contains("new SacredGeometry(density, t.night).drawAll(c, w, h)"), "background bakes the static sacred geometry into its cache");
+        for (String banned : new String[]{"drawRotatingGeometry", "scheduleSelf", "SystemClock", "rotate(", "postInvalidate", "animating"})
+            ok(!bdSrc.contains(banned) && !geo.contains(banned), "no rotation or animation: " + banned);
+        for (String sym : new String[]{"flowerOfLife(", "seedOfLife(", "metatron(", "sriYantra(", "merkaba(", "icosahedron("})
+            ok(geo.contains("void " + sym), "symbol defined: " + sym);
+        String all = geo.substring(geo.indexOf("void drawAll"));
+        all = all.substring(0, all.indexOf("// ---------- engraved"));
+        for (String sym : new String[]{"flowerOfLife(c", "seedOfLife(c", "metatron(c", "sriYantra(c", "merkaba(c", "icosahedron(c"})
+            ok(all.contains(sym), "background draws " + sym);
+        ok(geo.contains("int DEEP = 0x7D5512, MAIN = 0xA47620, BRIGHT = 0xE2BE62"), "engraved gold #7D5512 / #A47620 / #E2BE62");
+        ok(geo.contains("ANTI_ALIAS_FLAG"), "geometry is anti-aliased");
+        ok(geo.contains("petals(c, cx, cy, R * 1.08f, R * 1.30f, 8)") && geo.contains("petals(c, cx, cy, R * 1.30f, R * 1.52f, 16)"), "Sri Yantra has the 8-petal and 16-petal lotus");
+        ok(geo.contains("fill"), "Sri Yantra has the bindu");
+        ok(geo.contains("for (float[] t : set)") && geo.contains("float[][] down") && geo.contains("float[][] up"), "Sri Yantra has 5 downward + 4 upward triangles");
 
         // Lock screen, hexagonal icons, confirmed delete, runtime panel
         String bd = f("app/src/main/java/com/sourcebots/app/Backdrop.java"), lockSrc = f("app/src/main/java/com/sourcebots/app/AppLock.java");

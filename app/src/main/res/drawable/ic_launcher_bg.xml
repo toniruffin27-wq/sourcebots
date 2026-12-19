@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v0.8.14 launcher background: the same unified medium-pastel matte Source gradient as the wallpaper -->
+<!-- v0.8.15 launcher background: the same v7 velvety matte gold to dark matte peach gradient, zero blue -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <path android:pathData="M0,0 H108 V108 H0 Z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="54" android:startY="0" android:endX="54" android:endY="108">
-                <item android:offset="0.00" android:color="#B8D9F2" />
-                <item android:offset="0.15" android:color="#D3E7F7" />
-                <item android:offset="0.30" android:color="#F7F3EA" />
-                <item android:offset="0.48" android:color="#EFE1BD" />
-                <item android:offset="0.66" android:color="#F8DFC9" />
-                <item android:offset="0.83" android:color="#F3C4A2" />
-                <item android:offset="1.00" android:color="#E8A882" />
+                <item android:offset="0.00" android:color="#D6B874" />
+                <item android:offset="0.22" android:color="#DFC68E" />
+                <item android:offset="0.42" android:color="#E7BF9C" />
+                <item android:offset="0.62" android:color="#DC9E74" />
+                <item android:offset="0.82" android:color="#C97B50" />
+                <item android:offset="1.00" android:color="#AE5B35" />
             </gradient>
         </aapt:attr>
     </path>
