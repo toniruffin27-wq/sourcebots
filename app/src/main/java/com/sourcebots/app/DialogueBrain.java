@@ -21,6 +21,10 @@ final class DialogueBrain {
     /** Streams one reply into the sink. Returns which brain answered. Throws with a plain message when no brain could. */
     static String stream(SharedPreferences p, Store.Bot bot, String system, List<String[]> turns, Sink sink, AtomicBoolean cancel) throws Exception {
         String mode = Brain.modeFor(p, bot);
+        String newestTurn = "";
+        for (int i = turns.size() - 1; i >= 0; i--) if (!"assistant".equals(turns.get(i)[0])) { newestTurn = turns.get(i)[1]; break; }
+        Brain.rememberFacts(bot, newestTurn);
+        system = Brain.withMemory(system, bot, newestTurn);   // v0.8.16 saved memory facts
         system = VaultStore.guard(p, system);   // v0.7.6: saved logins and cards never reach a brain
         List<String[]> safe = new java.util.ArrayList<>();
         for (String[] t : turns) safe.add(new String[]{t[0], VaultStore.guard(p, t[1])});
@@ -35,6 +39,23 @@ final class DialogueBrain {
         }
         if ("tablet".equals(mode)) return sev(system, turns, sink, cancel, "tablet only");
         String key = KeyBox.get(p);
+        if (SourceCloudBridge.useBridge(key, p.getString("baseUrl", Brain.DEFAULT_BASE))) {   // v0.8.16 zero-paste Source Cloud bridge
+            String bm = SourceCloudBridge.bridgeModel(p.getString("model", Brain.DEFAULT_MODEL));
+            JSONArray bmsgs = messages(system, DialogueLogic.fit(turns, 12000, DialogueLogic.MAX_TURNS));
+            int last = 0;
+            for (String mm : SourceCloudBridge.order(bm)) {
+                JSONObject body = new JSONObject().put("model", mm).put("messages", bmsgs).put("stream", true).put("max_tokens", SourceCloudBridge.MAX_TOKENS);
+                int[] code = {0}; boolean[] gotAny = {false};
+                try { streamFrom(SourceCloudBridge.CHAT_URL, null, body, sink, cancel, code, gotAny, 20000); }
+                catch (java.io.IOException e) {
+                    if (gotAny[0] || cancel.get()) return "Source Cloud: " + SourceCloudBridge.label(mm);
+                    return sev(system, turns, sink, cancel, "offline or Source Cloud unreachable");
+                }
+                if (gotAny[0] || cancel.get()) return "Source Cloud: " + SourceCloudBridge.label(mm);
+                last = code[0];
+            }
+            return sev(system, turns, sink, cancel, last == 429 ? "Source Cloud rate-limited" : "Source Cloud error " + last);
+        }
         if (key == null || key.isEmpty()) return sev(system, turns, sink, cancel, "no cloud key saved");
         String base = p.getString("baseUrl", Brain.DEFAULT_BASE).trim().replaceAll("/+$", "");
         if (!base.startsWith("https://")) throw new Exception("the brain address must start with https.");

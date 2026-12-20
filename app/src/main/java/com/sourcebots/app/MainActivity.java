@@ -188,7 +188,8 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (locked) { if (!lock.cancelChange()) moveTaskToBack(true); return; }
         if (callView != null && callView.getVisibility() == View.VISIBLE) { hideCallView(); return; }
-        if (!"chat".equals(screen)) show("chat"); else super.onBackPressed();
+        if (SettingsPages.isSettingsScreen(screen)) show(SettingsPages.backTarget(screen));   // v0.8.16: sub-page -> Settings list -> chat
+        else if (!"chat".equals(screen)) show("chat"); else super.onBackPressed();
     }
 
     @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); }
@@ -742,6 +743,8 @@ public class MainActivity extends Activity {
         inputBar.setVisibility(chat ? View.VISIBLE : View.GONE);
         if ("bots".equals(s)) content.addView(botsView());
         else if ("works".equals(s)) content.addView(worksView());   // v0.7.5
+        else if (SettingsPages.ROOT.equals(s)) content.addView(settingsListView());   // v0.8.16
+        else if (SettingsPages.isSettingsScreen(s)) content.addView(settingsPageView(SettingsPages.pageId(s)));
         else if ("tasks".equals(s)) content.addView(tasksView());
         else if ("business".equals(s)) content.addView(businessView());
         else if ("schedules".equals(s)) content.addView(sched().screen());
@@ -3082,11 +3085,345 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Cancel", null));
     }
 
+
+    // ===== v0.8.16: Settings as a full screen; every item opens its own interactive sub-page with a Back button =====
+
+    private int settingsText() { return th.night ? c("#FAF7F2") : th.fieldText; }
+    private int settingsCardFill() { return th.night ? Color.argb(120, 0, 0, 0) : Color.argb(215, 255, 253, 248); }
+
+    private LinearLayout settingsColumn(ScrollView[] out) {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20), dp(10), dp(20), dp(32));
+        sv.addView(col);
+        out[0] = sv;
+        return col;
+    }
+
+    private TextView settingsTitle(LinearLayout col, String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTypeface(SourceSuiteUi.MEDIUM);
+        t.setTextSize(SuiteStyle.SP_TITLE + 3);
+        t.setLetterSpacing(SuiteStyle.LS_TITLE);
+        t.setTextColor(th.night ? c("#F3DFAE") : th.dialogAccent);
+        t.setAccessibilityHeading(true);
+        t.setPadding(0, dp(6), 0, dp(4));
+        col.addView(t);
+        return t;
+    }
+
+    private TextView settingsNote(LinearLayout col, String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTypeface(SourceSuiteUi.TEXT);
+        t.setTextSize(SuiteStyle.SP_BODY);
+        t.setTextColor(settingsText());
+        t.setLineSpacing(0, SuiteStyle.LINE_SPACING);
+        t.setPadding(0, dp(6), 0, dp(6));
+        col.addView(t);
+        return t;
+    }
+
+    private LinearLayout settingsCard(LinearLayout col) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(12), dp(16), dp(14));
+        card.setBackground(new GoldTrim(dens, new int[]{settingsCardFill()}, SuiteStyle.RADIUS_CARD, 1f));   // crisp hairline metallic gold border
+        card.setElevation(dp(2));   // subtle executive elevation
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        col.addView(card, lp);
+        return card;
+    }
+
+    private Button settingsButton(LinearLayout parent, String label, View.OnClickListener l) {
+        Button b = goldButton(label);
+        b.setOnClickListener(v -> { haptic(v); l.onClick(v); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        lp.topMargin = dp(8);
+        parent.addView(b, lp);
+        return b;
+    }
+
+    private View settingsBackBar(String label, final String target) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        Button back = goldButton("\u2039  Back");
+        back.setContentDescription("Back to " + ("chat".equals(target) ? "chat" : "Settings"));
+        back.setOnClickListener(v -> { haptic(v); show(target); });
+        row.addView(back, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTypeface(SourceSuiteUi.MEDIUM);
+        t.setTextSize(SuiteStyle.SP_HEADING);
+        t.setTextColor(th.night ? c("#F3DFAE") : th.dialogAccent);
+        t.setPadding(dp(14), 0, 0, 0);
+        row.addView(t);
+        row.setPadding(0, dp(4), 0, dp(8));
+        return row;
+    }
+
+    private View settingsRow(final String id) {
+        int i = SettingsPages.indexOf(id);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(14), dp(14), dp(14));
+        row.setBackground(new GoldTrim(dens, new int[]{settingsCardFill()}, SuiteStyle.RADIUS_CARD, 1f));
+        row.setElevation(dp(2));
+        row.setClickable(true);
+        row.setFocusable(true);
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(SettingsPages.TITLES[i]);
+        t.setTypeface(SourceSuiteUi.MEDIUM);
+        t.setTextSize(16.5f);
+        t.setTextColor(settingsText());
+        txt.addView(t);
+        TextView sub = new TextView(this);
+        sub.setText(settingsSummary(id));
+        sub.setTypeface(SourceSuiteUi.TEXT);
+        sub.setTextSize(SuiteStyle.SP_CAPTION + 1);
+        sub.setTextColor(th.night ? c("#D9C48A") : th.meta);
+        sub.setPadding(0, dp(2), 0, 0);
+        txt.addView(sub);
+        row.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView chev = new TextView(this);
+        chev.setText("\u203A");
+        chev.setTextSize(24);
+        chev.setTextColor(th.night ? c("#E2BE62") : c("#A47620"));
+        row.addView(chev);
+        row.setContentDescription(SettingsPages.TITLES[i] + ". " + settingsSummary(id) + ". Opens its own page.");
+        row.setOnClickListener(v -> { haptic(v); show(SettingsPages.screenFor(id)); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        row.setLayoutParams(lp);
+        row.setMinimumHeight(dp(60));
+        return row;
+    }
+
+    private String settingsSummary(String id) {
+        int i = SettingsPages.indexOf(id);
+        try {
+            if ("brain".equals(id)) return "Now: " + Brain.modeLabel(Brain.mode(prefs)) + (Brain.bridgeNow(prefs) && "free".equals(Brain.mode(prefs)) ? " \u00b7 Source Cloud connected" : "");
+            if ("cloud".equals(id)) return Brain.bridgeNow(prefs) ? SourceCloudBridge.label(SourceCloudBridge.bridgeModel(prefs.getString("model", ""))) + " \u00b7 " + "connected automatically" : "Using your own saved key";
+            if ("appearance".equals(id)) return th.night ? "Now: Night" : "Now: Day";
+            if ("access-online".equals(id)) return prefs.getBoolean("online", true) ? "On" : "Off";
+            if ("access-screen".equals(id)) return prefs.getBoolean("screenControl", true) ? "On" : "Off";
+            if ("voice".equals(id)) return "Source Voice: " + SourceVoice.label(neuralVoiceId());
+        } catch (Exception ignored) {}
+        return SettingsPages.SUBTITLES[i];
+    }
+
+    private View settingsListView() {
+        ScrollView[] h = new ScrollView[1];
+        LinearLayout col = settingsColumn(h);
+        col.addView(settingsBackBar("Settings", "chat"));
+        settingsTitle(col, "Settings");
+        settingsNote(col, "Tap any item to open its own page. " + AppVersion.LABEL);
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        final EditText q = new EditText(this);
+        q.setHint("Search settings");
+        q.setSingleLine(true);
+        q.setTextSize(SuiteStyle.SP_BODY);
+        q.setTypeface(SourceSuiteUi.TEXT);
+        q.setTextColor(settingsText());
+        q.setHintTextColor(th.night ? c("#B0B0B0") : th.hint);
+        q.setBackground(new GoldTrim(dens, new int[]{th.night ? th.fieldBg : c("#F2FFFFFF")}, SuiteStyle.RADIUS_INPUT, 1f));
+        q.setPadding(dp(14), dp(12), dp(14), dp(12));
+        q.setContentDescription("Search settings");
+        LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qp.topMargin = dp(8);
+        col.addView(q, qp);
+        col.addView(list);
+        final TextView none = settingsNote(col, "No settings match.");
+        none.setVisibility(View.GONE);
+        final Runnable fill = () -> {
+            list.removeAllViews();
+            java.util.List<String> ids = SettingsPages.search(q.getText().toString());
+            for (String id : ids) list.addView(settingsRow(id));
+            none.setVisibility(ids.isEmpty() ? View.VISIBLE : View.GONE);
+        };
+        q.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) { fill.run(); }
+        });
+        fill.run();
+        return h[0];
+    }
+
+    private View settingsPageView(String id) {
+        ScrollView[] h = new ScrollView[1];
+        LinearLayout col = settingsColumn(h);
+        int i = SettingsPages.indexOf(id);
+        col.addView(settingsBackBar("Settings", SettingsPages.ROOT));
+        settingsTitle(col, SettingsPages.TITLES[i]);
+        switch (id) {
+            case "brain": settingsBrainPage(col); break;
+            case "cloud": settingsCloudPage(col); break;
+            case "conversation": settingsConversationPage(col); break;
+            case "memory": settingsMemoryPage(col); break;
+            case "voice": settingsVoicePage(col); break;
+            case "appearance": settingsAppearancePage(col); break;
+            case "access-online": settingsAccessPage(col, "Online / web access (web search and browser)", "online", "When off, web search, web pictures and the in-app browser say online access is off."); break;
+            case "access-screen": settingsAccessPage(col, "Screen control and navigation (Hands)", "screenControl", "When off, Hands won't control the screen. Hands also needs 'SourceBots Hands' turned on in Android Accessibility."); break;
+            case "lock": settingsLockPage(col); break;
+            case "connections": { LinearLayout card = settingsCard(col); settingsNote(card, "How SourceBots itself sends email, posts, buys, deletes or calls an API. Secrets are encrypted with Android Keystore. The brain only sees names, not passwords or URLs."); settingsButton(card, "Connections\u2026", v -> showConnections()); settingsButton(card, "Activity log", v -> showActivity()); break; }
+            case "activity": { LinearLayout card = settingsCard(col); settingsNote(card, "Every connection that ran, with the time and result."); settingsButton(card, "Open Activity log", v -> showActivity()); break; }
+            case "github": { LinearLayout card = settingsCard(col); settingsNote(card, "Change, build and install Great Source AI, Sevz, SourceBots and new apps through your private GitHub repos."); settingsButton(card, "GitHub & Play Store setup\u2026", v -> build().showSetup()); settingsButton(card, "Updates (SourceBots, GSAI, Sevz)\u2026", v -> { try { showUpdates(); } catch (Exception e) { toast("Couldn't open Updates"); } }); break; }
+            case "apps": { LinearLayout card = settingsCard(col); settingsNote(card, "Change or create apps. You review every change and confirm before anything is built or installed."); settingsButton(card, "Change or create apps\u2026", v -> build().showApps()); break; }
+            case "runtime": { LinearLayout card = settingsCard(col); settingsNote(card, RuntimeHost.summary() + ". Local apps such as Termux can create bots, send prompts, read transcripts and schedule wake-ups. A bot is deleted only after you say yes to one confirmation."); settingsButton(card, "Open Bot runtime panel\u2026", v -> showRuntimePanel()); settingsButton(card, "Copy runtime API token", v -> copyRuntimeToken()); break; }
+            case "sevz": settingsSevzPage(col); break;
+            case "capabilities": { LinearLayout card = settingsCard(col); settingsNote(card, "Bots can email, post, buy and delete for you. Buy, Delete, Email, Post and Do run when you ask. Nothing is claimed done until the app says so. Anything consequential still waits for your one confirmation."); settingsButton(card, "Connections\u2026", v -> showConnections()); break; }
+            case "works": { LinearLayout card = settingsCard(col); settingsNote(card, NOT_YET); settingsButton(card, "What works and what's not yet", v -> show("works")); break; }
+            case "about": { LinearLayout card = settingsCard(col); settingsNote(card, AppVersion.LABEL + " \u2014 " + AppVersion.HARDWARE + ".\nNew in 0.8.16: Source Cloud AI Bridge connected automatically with no key to paste, including the frontier Grok 4.7 option; warm, continuous conversational flow with saved memory; every Settings item opens its own page with Back; crisper executive gold-trim finish on the approved zero-blue v7 palette."); settingsButton(card, "About SourceBots (full notes)", v -> showAboutDialog()); break; }
+        }
+        return h[0];
+    }
+
+    private void showAboutDialog() {
+        showThemed(themedDialog("About").setView(wrap(withText("" + AppVersion.LABEL + " \u2014 " + AppVersion.HARDWARE + "."))).setPositiveButton("OK", null));
+    }
+
+    private void settingsBrainPage(LinearLayout col) {
+        LinearLayout card = settingsCard(col);
+        settingsNote(card, "For all bots unless a bot has its own setting (Edit bot \u2192 Brain). Changes save as soon as you pick.");
+        if (Brain.bridgeNow(prefs)) settingsNote(card, "\u2713 " + SourceCloudBridge.CONNECTED);
+        final RadioGroup rg = brainPicker(Brain.mode(prefs), false);
+        card.addView(rg);
+        rg.setOnCheckedChangeListener((g, sel) -> {
+            String bm = sel >= 3000 ? Brain.MODES[sel - 3000] : "free";
+            if ("paid".equals(bm) && !"paid".equals(Brain.mode(prefs))) {
+                showThemed(themedDialog("Allow paid models?").setView(dialogText("Paid models cost money on your OpenRouter account every time a bot or a code change uses them. Free models and the tablet cost nothing. You can switch back anytime."))
+                        .setPositiveButton("Keep free", (x, y) -> g.check(3000 + Math.max(0, java.util.Arrays.asList(Brain.MODES).indexOf(Brain.mode(prefs)))))
+                        .setNegativeButton("Allow paid", (x, y) -> { prefs.edit().putString("brainMode", "paid").apply(); toast("Paid models allowed"); }));
+                return;
+            }
+            prefs.edit().putString("brainMode", bm).apply();
+            brainPill.setText(Brain.label(prefs));
+            toast("Brain: " + Brain.modeLabel(bm));
+        });
+    }
+
+    private void settingsCloudPage(LinearLayout col) {
+        LinearLayout card = settingsCard(col);
+        final boolean bridge = Brain.bridgeNow(prefs);
+        settingsNote(card, bridge ? "\u2713 " + SourceCloudBridge.CONNECTED : "You're using your own saved key, sent only to the Base URL below.");
+        settingsNote(card, "Tap a model to use it. It saves right away.");
+        final String saved = prefs.getString("model", Brain.DEFAULT_MODEL);
+        final String activeBridge = SourceCloudBridge.bridgeModel(saved);
+        for (int kk = 0; kk < SourceCloudBridge.MODELS.length; kk++) {
+            final String id = SourceCloudBridge.MODELS[kk]; final String lab = SourceCloudBridge.LABELS[kk];
+            boolean on = bridge ? id.equals(activeBridge) : id.equals(saved);
+            Button b = goldButton((on ? "\u2713  " : "") + lab);
+            b.setContentDescription(lab + (on ? ", selected" : ""));
+            b.setOnClickListener(v -> { haptic(v); prefs.edit().putString("model", id).apply(); toast("Model: " + lab); show(screen); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+            lp.topMargin = dp(8);
+            card.addView(b, lp);
+        }
+        if (!saved.isEmpty() && !SourceCloudBridge.isBridgeModel(saved)) settingsNote(card, "Also saved: " + saved + (bridge ? " (used only with your own key; Source Cloud uses " + SourceCloudBridge.label(activeBridge) + ")" : ""));
+
+        LinearLayout adv = settingsCard(col);
+        settingsNote(adv, "Free models and your own key (optional)");
+        final EditText model = field(adv, "Model (blank = best free model)", saved, false);
+        model.setHint("blank = best free model");
+        settingsButton(adv, "Pick a free model\u2026", v -> build().pickFreeModel(model, false));
+        final EditText base = field(adv, "Base URL (OpenAI-compatible)", prefs.getString("baseUrl", Brain.DEFAULT_BASE), false);
+        final EditText key = field(adv, "Your key (optional)", "", true);
+        key.setHint(KeyBox.has(prefs) ? "Saved and encrypted. Leave blank to keep it." : "Optional. Leave blank to use Source Cloud.");
+        settingsNote(adv, "A key you save is encrypted with Android Keystore on this tablet and only sent to the Base URL above. SourceBots works without one.");
+        settingsButton(adv, "Save", v -> {
+            String b = base.getText().toString().trim();
+            if (!b.isEmpty() && !b.startsWith("https://")) { toast("Base URL must start with https:// (not saved)"); return; }
+            String m = model.getText().toString().trim();
+            String whyM = m.isEmpty() ? null : BuildLogic.refuseModel(m, "paid".equals(Brain.mode(prefs)) || SourceCloudBridge.isBridgeModel(m));
+            if (whyM != null) { toast(whyM + " (model not saved)"); return; }
+            prefs.edit().putString("baseUrl", b.isEmpty() ? Brain.DEFAULT_BASE : b).putString("model", m).apply();
+            String kk = key.getText().toString().trim();
+            if (!kk.isEmpty()) try { KeyBox.put(prefs, kk); } catch (Exception e) { toast("Couldn't encrypt the key, so it was not saved"); }
+            toast("Saved");
+            show(screen);
+        });
+        if (KeyBox.has(prefs)) settingsButton(adv, "Remove saved key (use Source Cloud)", v -> { KeyBox.clear(prefs); toast("Key removed. Source Cloud is connected automatically."); show(screen); });
+    }
+
+    private void settingsConversationPage(LinearLayout col) {
+        LinearLayout card = settingsCard(col);
+        settingsNote(card, "Every bot talks like a warm, sharp teammate: natural contractions, plain sentences, matching your length and energy, never scripted lines. Bots keep the thread across turns, use saved memory, apply your corrections right away, and ask for one confirmation only before consequential actions.");
+        settingsNote(card, "This is built in for all bots. A bot's own personality (Edit bot \u2192 Personality) still sets its tone on top.");
+        settingsButton(card, "See the conversation style guide", v -> showThemed(themedDialog("Conversation style").setView(wrap(dialogText(ConversationStyle.FLOW.trim()))).setPositiveButton("Back", null)));
+    }
+
+    private void settingsMemoryPage(LinearLayout col) {
+        LinearLayout card = settingsCard(col);
+        BotRuntime rt = RuntimeHost.runtime;
+        java.util.List<LongMemory.Record> recs = new ArrayList<>();
+        try { if (rt != null) recs = rt.longMemory.list("all", null, 0, 0, 40); } catch (Exception ignored) {}
+        settingsNote(card, "Your bots get these saved facts in every request, together with the recent conversation. Facts like \"my favorite ... is\", \"remember that ...\" or \"I prefer ...\" are saved automatically.");
+        if (recs.isEmpty()) settingsNote(card, rt == null ? "Memory is still starting. Open this page again in a moment." : "Nothing saved yet.");
+        StringBuilder sb = new StringBuilder();
+        for (LongMemory.Record r : recs) sb.append("\u2022 [").append(r.kind).append("] ").append(r.text).append('\n');
+        if (sb.length() > 0) settingsNote(card, sb.toString().trim());
+        settingsButton(card, "Refresh", v -> show(screen));
+    }
+
+    private void settingsVoicePage(LinearLayout col) {
+        LinearLayout card = settingsCard(col);
+        settingsNote(card, "Source Voice: a free, real-person neural voice (Kokoro-82M) that runs in Termux on this tablet (127.0.0.1:8096), shared by SourceBots, Sevz and Great Source AI. When it isn't running, SourceBots uses Android's voice.");
+        card.addView(accessSwitchDefault("Real-person voice (Source Voice)", "neuralVoice", true));
+        final TextView nvShow = settingsNote(card, "Voice: " + SourceVoice.label(neuralVoiceId()));
+        final TextView nvStatus = settingsNote(card, "Checking Source Voice\u2026");
+        voiceBg.execute(() -> { SourceVoice.forget(); final boolean up = SourceVoice.available(); ui.post(() -> nvStatus.setText(up ? "\u2713 Source Voice is running (" + SourceVoice.engine() + ")" : "\u2717 Source Voice isn't running. Android's voice is used until it is.")); });
+        settingsButton(card, "Choose a Source Voice voice\u2026", v -> pickNeuralVoice(nvShow));
+        settingsButton(card, "Set up Source Voice in Termux", v -> saveSourceVoice());
+    }
+
+    private void settingsAppearancePage(LinearLayout col) {
+        LinearLayout card = settingsCard(col);
+        settingsNote(card, th.night ? "Now: Night. The Day / Night switch is also in the top bar." : "Now: Day. The Day / Night switch is also in the top bar.");
+        settingsButton(card, th.night ? "Switch to Day" : "Switch to Night", v -> toggleTheme());
+    }
+
+    private void settingsAccessPage(LinearLayout col, String text, String key, String note) {
+        LinearLayout card = settingsCard(col);
+        card.addView(accessSwitch(text, key));
+        settingsNote(card, note + " Saves as soon as you flip it.");
+    }
+
+    private void settingsLockPage(LinearLayout col) {
+        LinearLayout card = settingsCard(col);
+        settingsNote(card, "SourceBots asks for your code only when it starts fresh or when you tap Lock now. Switching apps, Home, screen timeout and DeX or Multi-Window never ask again.");
+        settingsButton(card, "\uD83D\uDD12  Lock now", v -> lockNow());
+        settingsButton(card, "Change code", v -> {
+            lock.setVisibility(View.VISIBLE);
+            lock.bringToFront();
+            locked = true;
+            lock.changeCode(() -> { hideLock(); toast("Done"); });
+        });
+    }
+
+    private void settingsSevzPage(LinearLayout col) {
+        LinearLayout card = settingsCard(col);
+        settingsNote(card, "Uses Sev's brain running in Termux on this tablet. Start it with jarvis-start first. Sev answers with his own memory; the bot's name and instructions go in front of each message. Only the newest message is sent.");
+        settingsNote(card, "sevz".equals(Brain.mode(prefs)) ? "Now: the Sevz core is the brain for all bots." : "Now: " + Brain.modeLabel(Brain.mode(prefs)));
+        if (!"sevz".equals(Brain.mode(prefs))) settingsButton(card, "Use the Sevz core for all bots", v -> { prefs.edit().putString("brainMode", "sevz").apply(); brainPill.setText(Brain.label(prefs)); toast("Brain: Sevz core"); show(screen); });
+        else settingsButton(card, "Switch back to Source Cloud", v -> { prefs.edit().putString("brainMode", "free").apply(); brainPill.setText(Brain.label(prefs)); toast("Brain: " + Brain.modeLabel("free")); show(screen); });
+    }
+
+    private void showSettings() { show(SettingsPages.ROOT); }   // v0.8.16: Settings is a full screen of pages
+
     // ===== Settings: brain choice. Key typed by her at runtime, encrypted with Android Keystore. =====
 
     static final String SECTION_TAG = "sb-section", SECTION_LINE_TAG = "sb-section-line", SEARCH_TAG = "sb-search";
 
-    private void showSettings() {
+    private void showSettingsLegacyDialog() {
         LinearLayout box = dialogBox();
         box.addView(SourceSuiteUi.searchHeader(this, dens, th.dialogAccent));   // v0.8.4: Search section above Settings
         final LinearLayout searchRow = settingsSearchRow(box);   // v0.8.3: live Search settings at the top

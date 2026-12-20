@@ -105,9 +105,18 @@ final class CodeAi {
     static ModelCycle.Answer chat(SharedPreferences p, final JSONArray msgs, final int[] ladder, Set<String> avoid) throws Exception {
         final String key = KeyBox.getSecret(p, S_KEY);
         String model = FreeModels.resolve(p, model(p), true);
-        String why = BuildLogic.refuseModel(model, allowPaid(p));
+        boolean bridge = (key == null || key.isEmpty()) && !"tablet".equals(Brain.mode(p));   // v0.8.16 zero-paste Source Cloud bridge
+        String why = bridge ? null : BuildLogic.refuseModel(model, allowPaid(p));
         if (why != null) throw new Exception(why + " Change it in Settings \u2192 GitHub & Play Store.");
         if ("tablet".equals(Brain.mode(p))) return local(msgs, "tablet only (Settings)");
+        if (bridge) {
+            String bm = SourceCloudBridge.isBridgeModel(model(p)) ? model(p).trim() : SourceCloudBridge.DEFAULT_MODEL;
+            ModelCycle.Outcome ob = ModelCycle.run(SourceCloudBridge.order(bm), m -> askBridge(m, msgs, ladder));
+            if (ob.unreachable) return local(msgs, "cloud unreachable");
+            if (ob.exhausted || ob.reply.code >= 400) return local(msgs, "Source Cloud busy");
+            lastBrain = "Source Cloud model " + ob.model;
+            return new ModelCycle.Answer(AiHttp.content(ob.reply.text), AiHttp.finish(ob.reply.text), ob.model);
+        }
         if (key == null || key.isEmpty()) return local(msgs, "no OpenRouter key saved");
         List<String> order = ModelCycle.order(model, FreeModels.pool(p), true, avoid);
         ModelCycle.Outcome o = ModelCycle.run(order, m -> ask(key, m, msgs, ladder));
@@ -125,6 +134,16 @@ final class CodeAi {
         for (int i = 0; i < ladder.length; i++) {
             r = AiHttp.post(BASE + "/chat/completions", key, new JSONObject().put("model", model).put("temperature", 0.2).put("max_tokens", ladder[i]).put("messages", msgs), 300000);
             if (r.code == 400 && i + 1 < ladder.length && ModelCycle.tokenLimitError(r.text)) continue;   // this model caps lower: ask again with a smaller cap
+            break;
+        }
+        return AiHttp.checked(r);
+    }
+
+    private static ModelCycle.Reply askBridge(String model, JSONArray msgs, int[] ladder) throws Exception {
+        ModelCycle.Reply r = null;
+        for (int i = 0; i < ladder.length; i++) {
+            r = AiHttp.post(SourceCloudBridge.CHAT_URL, null, new JSONObject().put("model", model).put("temperature", 0.2).put("max_tokens", ladder[i]).put("messages", msgs), 300000);
+            if (r.code == 400 && i + 1 < ladder.length && ModelCycle.tokenLimitError(r.text)) continue;
             break;
         }
         return AiHttp.checked(r);

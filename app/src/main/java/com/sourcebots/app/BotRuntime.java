@@ -386,6 +386,7 @@ final class BotRuntime {
         if (h.fromBot != null) { Bot f = bots.get(h.fromBot); s.append("\nThis request comes from the bot ").append(f == null ? h.fromBot : f.name).append('.'); }
         if (h.depth < cfg.maxDelegationDepth && bots.size() > 1) { s.append("\nTo ask another bot, write a line: [[ask:Bot Name]] your request. Bots:");
             for (Bot o : bots.values()) if (!o.id.equals(b.id)) s.append(' ').append(o.name).append(';'); }
+        s.append(ConversationStyle.FLOW);   // v0.8.16 natural conversational flow
         return s.toString();
     }
 

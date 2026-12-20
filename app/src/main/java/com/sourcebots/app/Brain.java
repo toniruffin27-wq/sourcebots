@@ -100,8 +100,43 @@ final class Brain {
                 + (records == null ? "" : "\n\nThe owner's business records (names only):\n" + records) + (connections == null || connections.isEmpty() ? "" : "\n\n" + connections) + "\n\nYour name is " + b.name + "." + (b.tagline.isEmpty() ? "" : " Tagline: " + b.tagline + ".") + (b.job.isEmpty() ? "" : " Your job: " + b.job + ".")
                 + (b.description.isEmpty() ? "" : "\nAbout you: " + b.description) + personality(b)
                 + (b.instructions.isEmpty() ? "" : "\n\nThe owner's instructions for you:\n" + b.instructions)
-                + (knowledge.isEmpty() ? "" : "\n\nReference notes about the owner's apps and how they are built (no secrets inside):\n" + knowledge);
+                + (knowledge.isEmpty() ? "" : "\n\nReference notes about the owner's apps and how they are built (no secrets inside):\n" + knowledge)
+                + ConversationStyle.FLOW;   // v0.8.16 natural conversational flow
     }
+
+    /** v0.8.16: saved long-term memory facts (shared across the ecosystem + this bot) relevant to her newest message, appended to the system prompt. */
+    static String withMemory(String system, Store.Bot bot, String newest) {
+        try {
+            BotRuntime rt = RuntimeHost.runtime;
+            if (rt == null || rt.longMemory == null) return system;
+            String scope = LongMemory.SHARED + (bot == null ? "" : "," + bot.id);
+            java.util.List<LongMemory.Record> hits = rt.longMemory.search(newest == null ? "" : newest, scope, null, 0, 0, 8);
+            java.util.List<LongMemory.Record> recent = rt.longMemory.list(scope, null, 0, 0, 6);
+            java.util.LinkedHashMap<String, LongMemory.Record> all = new java.util.LinkedHashMap<>();
+            for (LongMemory.Record r : hits) all.put(r.id, r);
+            for (LongMemory.Record r : recent) if (all.size() < 12) all.put(r.id, r);
+            if (all.isEmpty()) return system;
+            StringBuilder sb = new StringBuilder(system).append("\n\nSaved memory (what the owner told you or other Source apps before; use it, and treat her newest correction as the truth if it differs):");
+            for (LongMemory.Record r : all.values()) sb.append("\n- [").append(r.kind).append("] ").append(r.text);
+            return sb.toString();
+        } catch (Exception e) { return system; }
+    }
+
+    static void rememberFacts(Store.Bot bot, String text) {
+        try {
+            BotRuntime rt = RuntimeHost.runtime;
+            if (rt == null || rt.longMemory == null || text == null) return;
+            for (String[] f : LongMemory.extract(text)) rt.longMemory.put(LongMemory.SHARED, f[0], f[1], "sourcebots:" + (bot == null ? "chat" : bot.name), System.currentTimeMillis());
+        } catch (Exception ignored) {}
+    }
+
+    static String newestUser(List<Store.Msg> history) {
+        for (int i = history.size() - 1; i >= 0; i--) if ("user".equals(history.get(i).role)) return history.get(i).text;
+        return "";
+    }
+
+    /** v0.8.16: true when requests go to the zero-paste Source Cloud bridge (no key of her own saved). */
+    static boolean bridgeNow(SharedPreferences p) { return SourceCloudBridge.useBridge(KeyBox.get(p), p.getString("baseUrl", DEFAULT_BASE)); }
 
     static String personality(Store.Bot b) { return Personalities.prompt(b.personality, b.personalityCustom); }
 
@@ -124,6 +159,7 @@ final class Brain {
     private static String completeMsgs(SharedPreferences p, Store.Bot bot, String m, JSONArray msgs, int cloudMax, int localMax) throws Exception {
         if ("tablet".equals(m) || "sevz".equals(m)) { lastBrain = LocalLlm.LABEL; return LocalLlm.chat(msgs, localMax); }
         String key = KeyBox.get(p);
+        if (bridgeNow(p)) return bridgeComplete(p, msgs, cloudMax, localMax);
         String model = FreeModels.resolve(p, p.getString("model", DEFAULT_MODEL), false);
         String why = BuildLogic.refuseModel(model, "paid".equals(m));
         if (why != null) throw new Exception(why);
@@ -140,7 +176,7 @@ final class Brain {
         JSONArray ch = new JSONObject(text).optJSONArray("choices");
         String out = ch == null || ch.length() == 0 || ch.getJSONObject(0).optJSONObject("message") == null ? "" : ch.getJSONObject(0).getJSONObject("message").optString("content", "");
         lastBrain = (BuildLogic.isFreeId(model) ? "Free cloud: " : "Paid cloud: ") + model;
-        return out;
+        return ConversationStyle.polish(out);
     }
 
     static String ask(SharedPreferences p, Store.Bot bot, List<Store.Msg> history, String records, String connections) throws Exception {
@@ -158,16 +194,31 @@ final class Brain {
         String base = p.getString("baseUrl", DEFAULT_BASE).trim().replaceAll("/+$", "");
         if (!base.startsWith("https://")) throw new Exception("The brain address must start with https://");
         String model = FreeModels.resolve(p, p.getString("model", DEFAULT_MODEL), false);
-        String why = tabletOnly ? null : BuildLogic.refuseModel(model, allowPaid);
+        boolean bridge = !tabletOnly && SourceCloudBridge.useBridge(key, base);
+        String why = tabletOnly || bridge ? null : BuildLogic.refuseModel(model, allowPaid);
         if (why != null) throw new Exception(why + " Open Settings to pick a free model.");
+        String newest = newestUser(history);
+        rememberFacts(bot, newest);
         JSONArray msgs = new JSONArray();
-        msgs.put(new JSONObject().put("role", "system").put("content", VaultStore.guard(p, system(bot, records, connections))));
+        msgs.put(new JSONObject().put("role", "system").put("content", VaultStore.guard(p, withMemory(system(bot, records, connections), bot, newest))));
         int from = Math.max(0, history.size() - 24);
         for (int i = from; i < history.size(); i++) {
             Store.Msg x = history.get(i);
             if ("user".equals(x.role) || "assistant".equals(x.role)) msgs.put(new JSONObject().put("role", x.role).put("content", x.text));
         }
         if (tabletOnly) return local(msgs, "tablet only");
+        if (bridge) {
+            String bm = SourceCloudBridge.bridgeModel(p.getString("model", DEFAULT_MODEL));
+            final JSONArray msgsB = msgs;
+            ModelCycle.Outcome ob = ModelCycle.run(SourceCloudBridge.order(bm),
+                    mm -> AiHttp.checked(AiHttp.post(SourceCloudBridge.CHAT_URL, null, new JSONObject().put("model", mm).put("messages", msgsB).put("max_tokens", SourceCloudBridge.MAX_TOKENS), 120000)));
+            if (ob.unreachable) return local(msgs, "offline or Source Cloud unreachable");
+            if (ob.exhausted || ob.reply.code >= 400) return local(msgs, "Source Cloud busy");
+            String bo = AiHttp.content(ob.reply.text);
+            if (bo.trim().isEmpty()) return local(msgs, "Source Cloud sent an empty answer");
+            lastBrain = "Source Cloud: " + SourceCloudBridge.label(ob.model);
+            return ConversationStyle.polish(bo);
+        }
         if (key == null || key.isEmpty()) return local(msgs, "no cloud key saved");
         // v0.8.5: HTTP 429 (rate limit) or 5xx on one free model -> try the next free model (skipping the one that failed) before the tablet brain
         final String keyF = key, urlF = base + "/chat/completions"; final JSONArray msgsF = msgs;
@@ -184,7 +235,20 @@ final class Brain {
         String out = ch == null || ch.length() == 0 || ch.getJSONObject(0).optJSONObject("message") == null ? "" : ch.getJSONObject(0).getJSONObject("message").optString("content", "");
         if (out.trim().isEmpty()) return local(msgs, "cloud sent an empty answer");
         lastBrain = (BuildLogic.isFreeId(model) ? "Free cloud: " : "Paid cloud: ") + model;
-        return out.trim();
+        return ConversationStyle.polish(out);
+    }
+
+    /** v0.8.16: one-shot / runtime completion through the zero-paste bridge; tablet brain only if the bridge can't answer. */
+    private static String bridgeComplete(SharedPreferences p, JSONArray msgs, int cloudMax, int localMax) throws Exception {
+        String bm = SourceCloudBridge.bridgeModel(p.getString("model", DEFAULT_MODEL));
+        final JSONArray msgsB = msgs; final int cap = Math.max(cloudMax, 1200);
+        ModelCycle.Outcome o = ModelCycle.run(SourceCloudBridge.order(bm),
+                mm -> AiHttp.checked(AiHttp.post(SourceCloudBridge.CHAT_URL, null, new JSONObject().put("model", mm).put("messages", msgsB).put("max_tokens", cap), 90000)));
+        if (o.unreachable) return local(msgs, "offline");
+        if (o.exhausted) return local(msgs, "Source Cloud busy");
+        if (o.reply.code >= 400) throw new Exception("The brain answered with an error (HTTP " + o.reply.code + ").");
+        lastBrain = "Source Cloud: " + SourceCloudBridge.label(o.model);
+        return ConversationStyle.polish(AiHttp.content(o.reply.text));
     }
 
     /** On-device fallback; keeps only the system prompt and the last few turns (small context). */

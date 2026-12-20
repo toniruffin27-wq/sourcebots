@@ -329,6 +329,7 @@ final class BuildLogic {
     static String refuseModel(String model, boolean allowPaid) {
         String m = model == null ? "" : model.trim().toLowerCase(Locale.US);
         if (m.isEmpty()) return null;   // empty = automatic free pick
+        if (SourceCloudBridge.isBridgeModel(m) && SourceCloudBridge.isGrokFamily(m)) return null;   // v0.8.16: Kate's frontier Grok option, served by the Source Cloud bridge
         if (m.contains("grok") || m.startsWith("x-ai/") || m.contains("xai")) return "That model isn't allowed in SourceBots.";
         if (m.startsWith("openrouter/") || m.contains("/auto") || m.endsWith("/router")) return "Pick a specific model, not an automatic router.";
         if (!m.matches("~?[a-z0-9._-]+/[a-z0-9._:-]+")) return "Model names look like vendor/model:free.";

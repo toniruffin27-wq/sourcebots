@@ -25,7 +25,8 @@ final class DialogueStream {
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
             c.setRequestProperty("Accept", "text/event-stream");
-            if (key != null) { c.setRequestProperty("Authorization", "Bearer " + key); c.setRequestProperty("X-Title", "SourceBots"); }
+            if (SourceCloudBridge.isBridgeUrl(url)) c.setRequestProperty(SourceCloudBridge.CLIENT_HEADER, SourceCloudBridge.CLIENT_VALUE);   // v0.8.16 zero-paste bridge
+            else if (key != null) { c.setRequestProperty("Authorization", "Bearer " + key); c.setRequestProperty("X-Title", "SourceBots"); }
             try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
             code[0] = c.getResponseCode();
             if (code[0] >= 400) return;

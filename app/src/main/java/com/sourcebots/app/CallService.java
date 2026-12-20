@@ -200,7 +200,8 @@ public class CallService extends Service {
         });
     }
 
-    private void speak(String sentence) {
+    private void speak(String rawSentence) {
+        String sentence = VoiceText.clean(rawSentence);   // v0.8.16: no markdown symbols or raw links in spoken replies
         if (!ttsReady || sentence.isEmpty()) return;
         String id = "c" + gen + "-" + (utterN++);
         utter.put(id, sentence);

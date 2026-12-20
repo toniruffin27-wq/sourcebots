@@ -199,7 +199,10 @@ final class DialogueLogic {
         s.append("\nTalk naturally, like a person on the phone: short replies of one to three sentences, plain words, no lists, headings, markdown, links or emoji. "
                 + "If she interrupts, follow the new thing she said. Ask a short question back when it helps. "
                 + "You cannot run actions, send anything, buy, delete or use tools during a call; if she asks, say she can do that in the chat. "
-                + "Never ask for or repeat passwords, PINs, codes or card numbers.");
+                + "Never ask for or repeat passwords, PINs, codes or card numbers."
+                + " Speak like a warm, sharp teammate: natural contractions, plain sentences, matching her length and energy, never scripted lines like \"Certainly!\" or \"As an AI\"."
+                + " Remember what was said earlier in this call and any saved memory, apply her corrections right away, and follow through instead of starting over."
+                + ConversationStyle.FLOW);   // v0.8.16
         if (today != null && !today.isEmpty()) s.append("\nToday is ").append(today).append('.');
         return s.toString();
     }

@@ -37,7 +37,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/ut
           if [ -f tests/libs/json-20240303.jar ]; then cp tests/libs/json-20240303.jar /tmp/json.jar; else curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o /tmp/json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar; fi
-          javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/SealedBox.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/ShareLogic.java app/src/main/java/com/sourcebots/app/BrainCycle.java app/src/main/java/com/sourcebots/app/ModelCycle.java tests/ModelCycleTest.java tests/ShareLogicTest.java tests/BrainCycleTest.java tests/BuildLogicTest.java tests/BuildGuardTest.java tests/UpdateLogicTest.java tests/HandsLogicTest.java tests/SchedLogicTest.java
+          javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/SourceCloudBridge.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/SealedBox.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/ShareLogic.java app/src/main/java/com/sourcebots/app/BrainCycle.java app/src/main/java/com/sourcebots/app/ModelCycle.java tests/ModelCycleTest.java tests/ShareLogicTest.java tests/BrainCycleTest.java tests/BuildLogicTest.java tests/BuildGuardTest.java tests/UpdateLogicTest.java tests/HandsLogicTest.java tests/SchedLogicTest.java
           java -cp /tmp/ut com.sourcebots.app.BuildLogicTest
           java -cp /tmp/ut com.sourcebots.app.BuildGuardTest
           java -cp /tmp/ut com.sourcebots.app.UpdateLogicTest
@@ -47,7 +47,7 @@ jobs:
           java -cp /tmp/ut com.sourcebots.app.ModelCycleTest
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/Actions.java tests/ParserTest.java
           java -cp /tmp/ut com.sourcebots.app.ParserTest
-          javac -d /tmp/ut app/src/main/java/com/sourcebots/app/DialogueLogic.java tests/DialogueLogicTest.java
+          javac -d /tmp/ut app/src/main/java/com/sourcebots/app/DialogueLogic.java app/src/main/java/com/sourcebots/app/ConversationStyle.java app/src/main/java/com/sourcebots/app/VoiceText.java tests/DialogueLogicTest.java
           java -cp /tmp/ut com.sourcebots.app.DialogueLogicTest
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/FloatLogic.java tests/FloatLogicTest.java
           java -cp /tmp/ut com.sourcebots.app.FloatLogicTest
@@ -55,7 +55,7 @@ jobs:
           java -cp /tmp/ut com.sourcebots.app.HelperLogicTest
           javac -d /tmp/ut app/src/main/java/com/sourcebots/app/FeatureList.java tests/FeatureListTest.java
           java -cp /tmp/ut com.sourcebots.app.FeatureListTest
-          javac -d /tmp/ut -cp /tmp/ut:/tmp/json.jar app/src/main/java/com/sourcebots/app/DialogueStream.java tests/DialogueStreamTest.java
+          javac -d /tmp/ut -cp /tmp/ut:/tmp/json.jar app/src/main/java/com/sourcebots/app/DialogueStream.java app/src/main/java/com/sourcebots/app/SourceCloudBridge.java tests/DialogueStreamTest.java
           java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.DialogueStreamTest
           javac -d /tmp/ut -cp /tmp/ut:/tmp/json.jar app/src/main/java/com/sourcebots/app/ConnSpec.java app/src/main/java/com/sourcebots/app/VaultLogic.java tests/VaultLogicTest.java tests/VaultConnTest.java
           java -cp /tmp/ut com.sourcebots.app.VaultLogicTest
@@ -74,14 +74,16 @@ jobs:
           java -cp /tmp/ut com.sourcebots.app.VoiceTextTest
           java -cp /tmp/ut com.sourcebots.app.SourceVoiceTest
           java -cp /tmp/ut com.sourcebots.app.ThemeTokensTest
-          javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/BuildPolicy.java app/src/main/java/com/sourcebots/app/Actions.java tests/BuildPolicyTest.java tests/FilterIntegrityTest.java
+          javac -d /tmp/ut app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/SourceCloudBridge.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/BuildPolicy.java app/src/main/java/com/sourcebots/app/Actions.java tests/BuildPolicyTest.java tests/FilterIntegrityTest.java
           java -cp /tmp/ut com.sourcebots.app.BuildPolicyTest
           java -cp /tmp/ut com.sourcebots.app.FilterIntegrityTest
-          javac -d /tmp/ut -cp /tmp/ut:/tmp/json.jar app/src/main/java/com/sourcebots/app/AppVersion.java app/src/main/java/com/sourcebots/app/SelfHealingCi.java app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/EcosystemTrust.java app/src/main/java/com/sourcebots/app/EcosystemQuery.java app/src/main/java/com/sourcebots/app/EcosystemBusLogic.java app/src/main/java/com/sourcebots/app/LongMemory.java app/src/main/java/com/sourcebots/app/DeletionAudit.java app/src/main/java/com/sourcebots/app/PdfText.java app/src/main/java/com/sourcebots/app/BotRuntime.java app/src/main/java/com/sourcebots/app/BotHttpServer.java app/src/main/java/com/sourcebots/app/LockSession.java tests/BotRuntimeTest.java tests/BotHttpServerTest.java tests/SelfHealingCiTest.java tests/EcosystemBusTest.java
+          javac -d /tmp/ut -cp /tmp/ut:/tmp/json.jar app/src/main/java/com/sourcebots/app/AppVersion.java app/src/main/java/com/sourcebots/app/SelfHealingCi.java app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/SourceCloudBridge.java app/src/main/java/com/sourcebots/app/EcosystemTrust.java app/src/main/java/com/sourcebots/app/EcosystemQuery.java app/src/main/java/com/sourcebots/app/EcosystemBusLogic.java app/src/main/java/com/sourcebots/app/LongMemory.java app/src/main/java/com/sourcebots/app/DeletionAudit.java app/src/main/java/com/sourcebots/app/PdfText.java app/src/main/java/com/sourcebots/app/BotRuntime.java app/src/main/java/com/sourcebots/app/BotHttpServer.java app/src/main/java/com/sourcebots/app/LockSession.java tests/BotRuntimeTest.java tests/BotHttpServerTest.java tests/SelfHealingCiTest.java tests/EcosystemBusTest.java
           java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.BotRuntimeTest
           java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.BotHttpServerTest
           java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.SelfHealingCiTest
           java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.EcosystemBusTest
+          javac -d /tmp/ut -cp /tmp/json.jar app/src/main/java/com/sourcebots/app/SourceCloudBridge.java app/src/main/java/com/sourcebots/app/ConversationStyle.java app/src/main/java/com/sourcebots/app/SettingsPages.java app/src/main/java/com/sourcebots/app/VoiceText.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/SourceCloudBridge.java app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildGuard.java tests/V0816UpgradeTest.java
+          java -cp /tmp/ut:/tmp/json.jar com.sourcebots.app.V0816UpgradeTest
       - name: Signing key from secrets
         env:
           KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}

@@ -1,10 +1,10 @@
 package com.sourcebots.app;
 
-/** v0.8.15: one place for the version shown in About, Settings, the What works page and the ecosystem status. */
+/** v0.8.16: one place for the version shown in About, Settings, the What works page and the ecosystem status. */
 public final class AppVersion {
     private AppVersion() {}
-    public static final String NAME = "0.8.15";
-    public static final int CODE = 35;
+    public static final String NAME = "0.8.16";
+    public static final int CODE = 36;
     /** "v0.8.15 (versionCode 35)" */
     public static final String LABEL = "v" + NAME + " (versionCode " + CODE + ")";
     /** Target hardware profile. */

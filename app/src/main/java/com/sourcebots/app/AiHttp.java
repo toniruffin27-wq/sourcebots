@@ -17,8 +17,8 @@ final class AiHttp {
         c.setConnectTimeout(20000); c.setReadTimeout(readMs);
         c.setRequestMethod("POST"); c.setDoOutput(true);
         c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("Authorization", "Bearer " + key);
-        c.setRequestProperty("X-Title", "SourceBots");
+        if (SourceCloudBridge.isBridgeUrl(url)) c.setRequestProperty(SourceCloudBridge.CLIENT_HEADER, SourceCloudBridge.CLIENT_VALUE);   // v0.8.16 zero-paste bridge
+        else { c.setRequestProperty("Authorization", "Bearer " + key); c.setRequestProperty("X-Title", "SourceBots"); }
         try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
         int code = c.getResponseCode();
         String text = GitHub.read(code >= 400 ? c.getErrorStream() : c.getInputStream());
