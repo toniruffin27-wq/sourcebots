@@ -129,10 +129,16 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ steps.apk.outputs.tag }}"
+          NOTES="SourceBots $TAG built cleanly from ${GITHUB_SHA}. $(git log -1 --pretty=%s | head -c 300)"
+          APK_NAME="${{ steps.apk.outputs.file }}"
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
+          INSTALL_BUTTON="[![Download & Install APK](https://img.shields.io/badge/⬇_DOWNLOAD_%26_INSTALL_APK-${TAG}-C97B50?style=for-the-badge&logo=android&logoColor=white)](${APK_URL})"
+          INSTALL_LINK="**[Tap here to download & install ${APK_NAME} directly](${APK_URL})**"
+          NOTES="${INSTALL_BUTTON}"$'\n\n'"${INSTALL_LINK}"$'\n\n'"${NOTES}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${{ steps.apk.outputs.file }}" ${{ steps.apk.outputs.aab }} --clobber
+            gh release edit "$TAG" --target "$GITHUB_SHA" --title "SourceBots $TAG" --notes "$NOTES"
           else
             gh release create "$TAG" "${{ steps.apk.outputs.file }}" ${{ steps.apk.outputs.aab }} \
-              --target "$GITHUB_SHA" --title "SourceBots $TAG" \
-              --notes "SourceBots $TAG built cleanly from ${GITHUB_SHA}. $(git log -1 --pretty=%s | head -c 300)"
+              --target "$GITHUB_SHA" --title "SourceBots $TAG" --notes "$NOTES"
           fi
