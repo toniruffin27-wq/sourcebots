@@ -33,10 +33,15 @@ jobs:
           java-version: '17'
           cache: gradle
       - name: SDK packages
-        if: steps.gate.outputs.go == 'true' && env.NEEDS_NDK == 'true'
-        env:
-          NEEDS_NDK: "false"
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1" > /dev/null
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          if grep -R -qE 'ndkVersion|externalNativeBuild' --include='build.gradle' --include='build.gradle.kts' --exclude-dir=.git . \
+            || find . -type f \( -name CMakeLists.txt -o -name Android.mk \) -print -quit | grep -q .; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1" > /dev/null
+          else
+            echo "No native Android build configuration found; skipping NDK/CMake."
+          fi
       - name: Build signed AAB
         if: steps.gate.outputs.go == 'true'
         env:
