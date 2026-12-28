@@ -52,7 +52,10 @@ jobs:
       - name: Build debug
         run: ./gradlew assembleDebug
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest
+        run: |
+          set -euo pipefail
+          chmod +x tests/run.sh
+          tests/run.sh
       - name: Lint
         run: ./gradlew lintDebug
 

@@ -19,7 +19,6 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -63,7 +62,7 @@ public class VaultActivity extends Activity {
         h.setAccessibilityHeading(true);
         col.addView(h);
         col.addView(text("Logins and cards saved here are encrypted on this tablet with an Android Keystore key. Bots only ever see placeholders such as {{login:netflix}} or {{card:visa}}, never the values. "
-                + "Screenshots and screen recording are blocked on this screen. The card security code (CVC) is never saved: type it yourself when a site asks. "
+                + "Screenshots stay unrestricted on this screen. The card security code (CVC) is never saved: type it yourself when a site asks. "
                 + "This panel closes when you leave it.", 14, th.dialogText));
         if (target != null) {
             TextView ask = text("A bot asked for " + target + (why == null || why.isEmpty() ? "." : " (" + why + ").") + " Copy what the site needs below. The bot doesn't get it.", 15, th.dialogText);
@@ -128,13 +127,13 @@ public class VaultActivity extends Activity {
     private void copy(VaultLogic.Entry e, String field) {
         String v = e.get(field);
         if (v.isEmpty()) return;
-        final ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        final Context app = getApplicationContext();
+        final ClipboardManager cm = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
         ClipData clip = ClipData.newPlainText(CLIP_LABEL, "number".equals(field) ? VaultLogic.digits(v) : v);
         PersistableBundle extras = new PersistableBundle();
         extras.putBoolean(Build.VERSION.SDK_INT >= 33 ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE", true);
         clip.getDescription().setExtras(extras);
         cm.setPrimaryClip(clip);
-        final Context app = getApplicationContext();
         H.postDelayed(() -> {
             try {
                 ClipDescription d = cm.getPrimaryClipDescription();
@@ -160,7 +159,6 @@ public class VaultActivity extends Activity {
         }
         AlertDialog d = new AlertDialog.Builder(this).setTitle(old == null ? (VaultLogic.CARD.equals(kind) ? "Add a card" : "Add a login") : "Edit " + old.name)
                 .setView(b).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
-        secure(d);
         d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             List<VaultLogic.Entry> all = VaultStore.load(prefs);
             VaultLogic.Entry e = new VaultLogic.Entry();
@@ -205,9 +203,6 @@ public class VaultActivity extends Activity {
             case "zip": return "Billing ZIP (optional)";
             default: return k;
         }
-    }
-
-    private static void secure(AlertDialog d) {
     }
 
     private EditText field(LinearLayout parent, String hint, String val, boolean secret) {

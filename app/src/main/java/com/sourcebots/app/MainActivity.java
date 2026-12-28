@@ -332,7 +332,7 @@ public class MainActivity extends Activity {
         final String from = Brain.mode(prefs);
         final String to = BrainCycle.next(from);
         if (BrainCycle.needsConfirm(from, to)) {
-            showThemed(themedDialog("Allow paid models?").setView(dialogText("Paid models cost money on your OpenRouter account every time a bot or a code change uses them. Free models and the tablet cost nothing. You can switch back anytime."))
+            showThemed(themedDialog("Allow paid models?").setView(dialogText("Paid models cost money through Source Cloud or your own saved key every time a bot or a code change uses them. Free models and the tablet cost nothing. You can switch back anytime."))
                     .setPositiveButton("Keep free", (x, y) -> setBrainMode(BrainCycle.declined()))
                     .setNegativeButton("Allow paid", (x, y) -> setBrainMode("paid")));
             return;
@@ -350,7 +350,7 @@ public class MainActivity extends Activity {
 
     // ===== v0.7.2 open dialogue (voice call) =====
 
-    private static final int REQ_CALL = 7202;
+    private static final int REQ_CALL = 7202, REQ_VOICE_PERM = 7203;
 
     private final CallService.Listener callListener = new CallService.Listener() {
         @Override public void onCallChanged() { refreshCallView(); }
@@ -382,6 +382,11 @@ public class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
+        if (code == REQ_VOICE_PERM) {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startVoice();
+            else toast("Voice input needs the microphone. You can allow it in Android Settings \u2192 Apps \u2192 SourceBots \u2192 Permissions.");
+            return;
+        }
         if (code != REQ_CALL) return;
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startCall();
         else toast("Calls need the microphone. You can allow it in Android Settings \u2192 Apps \u2192 SourceBots \u2192 Permissions.");
@@ -491,14 +496,14 @@ public class MainActivity extends Activity {
         String st = !CallService.active ? "Call ended" : CallService.muted ? "Muted" : CallService.label(CallService.state) + (CallService.state == CallService.State.LISTENING || CallService.state == CallService.State.THINKING ? "\u2026" : "");
         callStatus.setText(st);
         callStatus.setContentDescription("Call status: " + st);
-        callBrain.setText(CallService.brain.isEmpty() ? "Free models first, Sev on the tablet as fallback" : "Answered by: " + CallService.brain);
+        callBrain.setText(CallService.brain.isEmpty() ? "Source Cloud first, then free models, with the tablet as fallback" : "Answered by: " + CallService.brain);
         callHeard.setText(CallService.heard.isEmpty() ? "You: \u2026" : "You: " + CallService.heard);
         callSaid.setText(CallService.said.isEmpty() ? CallService.botName + ": \u2026" : CallService.botName + ": " + CallService.said);
         callMute.setText(CallService.muted ? "Unmute" : "Mute");
         callMute.setContentDescription(CallService.muted ? "Unmute the microphone" : "Mute the microphone");
     }
 
-    /** Lock covers everything (dialogs closed, screenshots blocked) until the code is right. */
+    /** Lock covers everything (dialogs closed, Helper bubble hidden) until the code is right. Screenshots stay unrestricted. */
     private void showLock() {
         for (AlertDialog d : new ArrayList<>(dialogs)) try { d.dismiss(); } catch (Exception ignored) {}
         dialogs.clear();
@@ -1100,10 +1105,10 @@ public class MainActivity extends Activity {
     }
 
     private void onSend() {
-        if (current == null) return;
+        if (current == null) { toast("Create a bot first."); return; }
         if (workingBot != null) { toast("A bot is still working"); return; }
         String text = input.getText().toString().trim();
-        if (text.isEmpty()) return;
+        if (text.isEmpty()) { toast("Type a message, or use the microphone."); return; }
         if (SECRET.matcher(text).find() || CARD.matcher(text).find()) {
             addSystem("That looks like a password, PIN, code or card number, so it was not sent or saved. Bots never need those. Remove it and try again.", null);
             return;
@@ -1742,7 +1747,7 @@ public class MainActivity extends Activity {
         if (!handsOn()) { showHands(); return; }
         StringBuilder allowed = new StringBuilder();
         for (String k : prefs.getAll().keySet()) if (k.startsWith("handsAllow:") && prefs.getBoolean(k, false)) allowed.append(allowed.length() == 0 ? "" : ", ").append(k.substring(11));
-        showThemed(themedDialog("Let " + bot.name + " use the tablet?").setView(wrap(withText("Task: " + task + "\n\nAllowed apps: " + (allowed.length() == 0 ? "none yet (Hands \u2192 Allowed apps)" : allowed) + "\n\nA red STOP button stays at the top of the screen. It will ask you before buying, sending, posting or deleting anything, and never types passwords.")))
+        showThemed(themedDialog("Let " + bot.name + " use the tablet?").setView(wrap(withText("Task: " + task + "\n\nAllowed apps: " + (allowed.length() == 0 ? "none yet (Hands \u2192 Allowed apps)" : allowed) + "\n\nA red STOP button stays at the top of the screen. Buys, pays, posts or deletes only when the task says so, without asking again. It never types passwords.")))
                 .setPositiveButton("Cancel", null)
                 .setNegativeButton("Start", (x, y) -> {
                     try {
@@ -3282,7 +3287,7 @@ public class MainActivity extends Activity {
             case "sevz": settingsSevzPage(col); break;
             case "capabilities": { LinearLayout card = settingsCard(col); settingsNote(card, "Bots can email, post, buy and delete for you. Buy, Delete, Email, Post and Do run when you ask. Nothing is claimed done until the app says so. Anything consequential still waits for your one confirmation."); settingsButton(card, "Connections\u2026", v -> showConnections()); break; }
             case "works": { LinearLayout card = settingsCard(col); settingsNote(card, NOT_YET); settingsButton(card, "What works and what's not yet", v -> show("works")); break; }
-            case "about": { LinearLayout card = settingsCard(col); settingsNote(card, AppVersion.LABEL + " \u2014 " + AppVersion.HARDWARE + ".\nNew in 0.8.16: Source Cloud AI Bridge connected automatically with no key to paste, including the frontier Grok 4.7 option; warm, continuous conversational flow with saved memory; every Settings item opens its own page with Back; crisper executive gold-trim finish on the approved zero-blue v7 palette."); settingsButton(card, "About SourceBots (full notes)", v -> showAboutDialog()); break; }
+            case "about": { LinearLayout card = settingsCard(col); settingsNote(card, AppVersion.LABEL + " \u2014 " + AppVersion.HARDWARE + ".\nNew in 0.8.17: What works matches the app (web search, in-app https browser, Source Voice, bot runtime, sister-app hand-off), the in-app browser is https only, voice input asks for the microphone, empty send is explained, and Play-ready SDK 35. New in 0.8.16: Source Cloud AI Bridge connected automatically with no key to paste, including the frontier Grok 4.7 option; warm, continuous conversational flow with saved memory; every Settings item opens its own page with Back; crisper executive gold-trim finish on the approved zero-blue v7 palette."); settingsButton(card, "About SourceBots (full notes)", v -> showAboutDialog()); break; }
         }
         return h[0];
     }
@@ -3300,7 +3305,7 @@ public class MainActivity extends Activity {
         rg.setOnCheckedChangeListener((g, sel) -> {
             String bm = sel >= 3000 ? Brain.MODES[sel - 3000] : "free";
             if ("paid".equals(bm) && !"paid".equals(Brain.mode(prefs))) {
-                showThemed(themedDialog("Allow paid models?").setView(dialogText("Paid models cost money on your OpenRouter account every time a bot or a code change uses them. Free models and the tablet cost nothing. You can switch back anytime."))
+                showThemed(themedDialog("Allow paid models?").setView(dialogText("Paid models cost money through Source Cloud or your own saved key every time a bot or a code change uses them. Free models and the tablet cost nothing. You can switch back anytime."))
                         .setPositiveButton("Keep free", (x, y) -> g.check(3000 + Math.max(0, java.util.Arrays.asList(Brain.MODES).indexOf(Brain.mode(prefs)))))
                         .setNegativeButton("Allow paid", (x, y) -> { prefs.edit().putString("brainMode", "paid").apply(); toast("Paid models allowed"); }));
                 return;
@@ -3651,13 +3656,13 @@ public class MainActivity extends Activity {
         final android.webkit.WebView wv = new android.webkit.WebView(this);
         android.webkit.WebSettings ws = wv.getSettings();
         ws.setJavaScriptEnabled(true); ws.setDomStorageEnabled(true); ws.setLoadWithOverviewMode(true); ws.setUseWideViewPort(true);
-        ws.setBuiltInZoomControls(true); ws.setDisplayZoomControls(false); ws.setAllowFileAccess(false);
+        ws.setBuiltInZoomControls(true); ws.setDisplayZoomControls(false); ws.setAllowFileAccess(false); ws.setAllowContentAccess(false);
         ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         wv.setWebViewClient(new android.webkit.WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView v, android.webkit.WebResourceRequest r) {
-                String u = r.getUrl().toString();
-                if (u.startsWith("https://") || u.startsWith("http://")) return false;
-                return true;   // no intents or other schemes from web pages
+                String u = r.getUrl() == null ? "" : r.getUrl().toString();
+                if (u.startsWith("https://")) return false;   // https only; no http, intents or other schemes
+                return true;
             }
             @Override public void onPageFinished(android.webkit.WebView v, String u) { addr.setText(u); }
         });
@@ -3666,10 +3671,12 @@ public class MainActivity extends Activity {
         addr.setOnEditorActionListener((v, a, e) -> {
             String t = addr.getText().toString().trim();
             if (t.isEmpty()) return true;
-            wv.loadUrl(t.startsWith("http") ? t : (t.contains(".") && !t.contains(" ") ? "https://" + t : searchUrl(t, false)));
+            if (t.startsWith("http://")) { toast("This browser is https only."); return true; }
+            wv.loadUrl(t.startsWith("https://") ? t : (t.contains(".") && !t.contains(" ") ? "https://" + t : searchUrl(t, false)));
             return true;
         });
-        wv.loadUrl(addr.getText().toString());
+        String first = addr.getText().toString().trim();
+        wv.loadUrl(first.startsWith("https://") ? first : "https://duckduckgo.com/?kp=1");
         AlertDialog d = showThemed(themedDialog("Browser").setView(col).setPositiveButton("Close", null)
                 .setNeutralButton("Back", null).setNegativeButton("Open outside", (x, y) -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(wv.getUrl()))); } catch (Exception ignored) {} }));
         d.setOnDismissListener(x -> { dialogs.remove(d); wv.destroy(); });
@@ -3764,7 +3771,7 @@ public class MainActivity extends Activity {
             else if (id == 41) lockNow();
             else if (id == 42) showRuntimePanel();
             else if (id == 1) show("works");
-            else showThemed(themedDialog("About").setView(wrap(withText("" + AppVersion.LABEL + " — " + AppVersion.HARDWARE + ".\nNew in 0.8.13: Autonomous Self-Healing CI loop, unified signing key & single-ecosystem EcosystemBus/Provider, metallic gold trim & hexagonal command-deck icons.\nNew in 0.8.14: the classic Source pastel look is back: a very pastel baby-blue band at the top flowing into off-white/cream, soft gold and light peach that deepens toward the bottom, with metallic gold Sri Yantra and Star Tetrahedrons slowly rotating clockwise and counterclockwise in the background, and the matching classic launcher icon, unrestricted screenshots, PDF parsing, queued-turn persistence, and readable deletion audit.\nNew in 0.8.15: Kate's approved v7 look. Zero blue: velvety matte gold at the top flowing through champagne-gold into light, medium and rich dark matte peach, with crisp static fine-line engraved gold Flower of Life, Seed of Life, Metatron's Cube, Sri Yantra, 3D Star Tetrahedron and 3D Icosahedron, and a matching launcher icon with an engraved gold Sri Yantra. The Day/Night switch stays.\nNew in 0.7.9: Great Source can send something to a named bot (\"send that to my bot Robert\"). After the app lock it goes to the nearest bot name, or asks which bot. It starts the bot only if Android confirms it came from the real Great Source app and you allowed it in Permissions; otherwise it waits as a draft for SEND. Buy, Delete, Install, Hands, Termux and app builds still stop for your tap.\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen that blocks screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
+            else showThemed(themedDialog("About").setView(wrap(withText("" + AppVersion.LABEL + " — " + AppVersion.HARDWARE + ".\nNew in 0.8.13: Autonomous Self-Healing CI loop, unified signing key & single-ecosystem EcosystemBus/Provider, metallic gold trim & hexagonal command-deck icons.\nNew in 0.8.14: the classic Source pastel look is back: a very pastel baby-blue band at the top flowing into off-white/cream, soft gold and light peach that deepens toward the bottom, with metallic gold Sri Yantra and Star Tetrahedrons (later made static in 0.8.15), and the matching classic launcher icon, unrestricted screenshots, PDF parsing, queued-turn persistence, and readable deletion audit.\nNew in 0.8.15: Kate's approved v7 look. Zero blue: velvety matte gold at the top flowing through champagne-gold into light, medium and rich dark matte peach, with crisp static fine-line engraved gold Flower of Life, Seed of Life, Metatron's Cube, Sri Yantra, 3D Star Tetrahedron and 3D Icosahedron, and a matching launcher icon with an engraved gold Sri Yantra. The Day/Night switch stays.\nNew in 0.7.9: Great Source can send something to a named bot (\"send that to my bot Robert\"). After the app lock it goes to the nearest bot name, or asks which bot. It starts the bot only if Android confirms it came from the real Great Source app and you allowed it in Permissions; otherwise it waits as a draft for SEND. Buy, Delete, Install, Hands, Termux and app builds still stop for your tap.\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen with unrestricted screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
         });
         pm.show();
@@ -3873,7 +3880,7 @@ public class MainActivity extends Activity {
         final int[] last = {rg.getCheckedRadioButtonId()};
         rg.setOnCheckedChangeListener((g, id) -> {
             if (id == 3002 && last[0] != 3002) {
-                showThemed(themedDialog("Allow paid models?").setView(dialogText("Paid models cost money on your OpenRouter account every time a bot or a code change uses them. Free models and the tablet cost nothing. You can switch back anytime."))
+                showThemed(themedDialog("Allow paid models?").setView(dialogText("Paid models cost money through Source Cloud or your own saved key every time a bot or a code change uses them. Free models and the tablet cost nothing. You can switch back anytime."))
                         .setPositiveButton("Keep free", (x, y) -> g.check(last[0]))
                         .setNegativeButton("Allow paid", (x, y) -> last[0] = 3002)
                         .setOnCancelListener(x -> g.check(last[0])));
@@ -4265,6 +4272,10 @@ public class MainActivity extends Activity {
     // ===== Voice, speech, copy, share (outward steps are always her own tap) =====
 
     private void startVoice() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_VOICE_PERM);
+            return;
+        }
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         try { startActivityForResult(i, REQ_VOICE); } catch (Exception e) { toast("No voice input found on this device"); }

@@ -11,6 +11,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,7 +45,11 @@ final class BotHttpServer {
             if (rl.length < 2) { send(sock, 400, err("Bad request")); return; }
             Map<String, String> h = new HashMap<>();
             for (int i = 1; i < lines.length; i++) { int c = lines[i].indexOf(':'); if (c > 0) h.put(lines[i].substring(0, c).trim().toLowerCase(Locale.ROOT), lines[i].substring(c + 1).trim()); }
-            int len = h.containsKey("content-length") ? Integer.parseInt(h.get("content-length")) : 0;
+            int len = 0;
+            if (h.containsKey("content-length")) {
+                try { len = Integer.parseInt(h.get("content-length")); } catch (Exception e) { send(sock, 400, err("Bad Content-Length")); return; }
+            }
+            if (len < 0) { send(sock, 400, err("Bad Content-Length")); return; }
             if (len > MAX_BODY) { send(sock, 413, err("Body too large")); return; }
             byte[] body = new byte[len]; int o = 0, n; while (o < len && (n = in.read(body, o, len - o)) > 0) o += n;
             Object[] r = route(rl[0].toUpperCase(Locale.ROOT), rl[1], h, new String(body, 0, o, StandardCharsets.UTF_8));
@@ -61,7 +66,7 @@ final class BotHttpServer {
             String[] p = path.replaceAll("/+$", "").split("/");
             if ("GET".equals(method) && "/health".equals(path)) return ok(200, new JSONObject().put("ok", true));
             String auth = headers.get("authorization");
-            if (!token.isEmpty() && !("Bearer " + token).equals(auth)) return ok(401, err("Missing or wrong token."));
+            if (!bearerOk(auth)) return ok(401, err("Missing or wrong token."));
             JSONObject in = body == null || body.trim().isEmpty() ? new JSONObject() : new JSONObject(body);
             if (p.length == 2 && "bots".equals(p[1])) {
                 if ("POST".equals(method)) return ok(201, rt.create(in.optString("name"), in.optString("description")).json());
@@ -125,6 +130,14 @@ final class BotHttpServer {
     private static JSONObject pub(BotRuntime.Bot b) throws Exception { return new JSONObject().put("id", b.id).put("name", b.name).put("description", b.description).put("status", b.status).put("lastActive", b.lastActive); }
     private static long lng(String s) { try { return s == null || s.isEmpty() ? 0 : Long.parseLong(s); } catch (Exception e) { return 0; } }
     private static String dec(String s) { try { return URLDecoder.decode(s, "UTF-8"); } catch (Exception e) { return s; } }
+    /** Constant-time Bearer check. An empty server token refuses every authenticated route (health stays open). */
+    private boolean bearerOk(String auth) {
+        if (token == null || token.isEmpty()) return false;
+        byte[] want = ("Bearer " + token).getBytes(StandardCharsets.UTF_8);
+        byte[] got = (auth == null ? "" : auth).getBytes(StandardCharsets.UTF_8);
+        if (want.length != got.length) { MessageDigest.isEqual(want, want); return false; }
+        return MessageDigest.isEqual(want, got);
+    }
     private static Object[] ok(int code, JSONObject o) { return new Object[]{code, o}; }
     private static JSONObject err(String m) { try { return new JSONObject().put("error", m); } catch (Exception e) { return new JSONObject(); } }
     private static String readHead(InputStream in) throws Exception {

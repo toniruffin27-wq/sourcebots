@@ -5,7 +5,7 @@ public class FeatureList {
     public static final String BUILT = "built";
     public static final String DOABLE = "doable";
     public static final String DECLINED = "declined";
-    public static final String VERSION = "0.7.9";
+    public static final String VERSION = "0.8.17";
 
     public static final class Item {
         public final String name, status, api, note;
@@ -23,8 +23,8 @@ public class FeatureList {
             "app-private storage (no special permission)",
             "Each bot keeps its own look, instructions, history and tasks on this tablet."),
         i("Online and on-tablet brains", BUILT,
-            "INTERNET (HttpURLConnection); local HTTP to the tablet brain",
-            "Free online models first, the tablet as a fallback, or tablet-only. Paid models only if you allow them."),
+            "INTERNET (HttpURLConnection); local HTTP to the tablet brain; Source Cloud bridge",
+            "Source Cloud first with nothing to paste, then free online models, the tablet as a fallback, or tablet-only. Paid models only if you allow them."),
         i("Voice call (Open dialogue)", BUILT,
             "SpeechRecognizer, RecognizerIntent, RECORD_AUDIO, FOREGROUND_SERVICE_MICROPHONE, TextToSpeech",
             "A live spoken conversation that can continue in other apps. You can talk over it. It never runs actions."),
@@ -32,13 +32,13 @@ public class FeatureList {
             "SpeechRecognizer, RECORD_AUDIO",
             "The microphone button in a chat, and Ask in the Helper bubble, turn your speech into text."),
         i("Spoken replies", BUILT,
-            "TextToSpeech",
-            "A bot can talk in a voice, pitch and speed you pick, including in Open dialogue and the Helper bubble."),
+            "Source Voice on 127.0.0.1:8096 (Kokoro-82M); TextToSpeech fallback",
+            "A bot can talk in a voice, pitch and speed you pick, including in Open dialogue and the Helper bubble. Source Voice on this tablet is used first; Android speech is the fallback."),
         i("Share text in from another app", BUILT,
             "Intent.ACTION_SEND (text/*)",
             "After the lock, the text waits as a draft in a bot you pick. Nothing is sent until you tap SEND."),
         i("Share a file, invoice or clip out", BUILT,
-            "Intent.ACTION_SEND, FileProvider",
+            "Intent.ACTION_SEND, MediaStore content URI, FLAG_GRANT_READ_URI_PERMISSION",
             "Hand a PDF, clip or file to another app you choose."),
         i("Read the text on another app's screen (Helper bubble)", BUILT,
             "AccessibilityService, AccessibilityNodeInfo, TYPE_ACCESSIBILITY_OVERLAY",
@@ -80,7 +80,7 @@ public class FeatureList {
             "MediaCodec, MediaMuxer, ACTION_OPEN_DOCUMENT, MediaStore",
             "An 8-second zoom-and-pan clip from 1 to 3 pictures, made on this tablet. It is not generated video."),
         i("Install updates", BUILT,
-            "REQUEST_INSTALL_PACKAGES, FileProvider, Android package installer",
+            "REQUEST_INSTALL_PACKAGES, PackageInstaller, Android package installer",
             "Checks the package and signing key. You tap Install, then Android asks again. Nothing installs by itself."),
         i("Change or create apps on your private GitHub", BUILT,
             "INTERNET (GitHub API and Actions)",
@@ -101,8 +101,8 @@ public class FeatureList {
             "PBKDF2WithHmacSHA256 (salted PIN hash), AlarmManager, NotificationManager, a Buy connection over INTERNET",
             "One merchant per rule, weekly or monthly. Payments are permitted with no blocks or PIN prompts; only a 2FA step the merchant asks for waits for you. Not a certified payment system."),
         i("App lock", BUILT,
-            "in-app lock; unrestricted screenshots",
-            "A lock screen after 30 seconds in the background. Screenshots are blocked while it is locked. The Helper bubble hides while it is showing."),
+            "in-app lock; LockSession; unrestricted screenshots",
+            "The code is asked on a fresh start or when you tap Lock now. Home, app switch, screen timeout, DeX and Multi-Window never re-lock. Screenshots stay unrestricted. The Helper bubble hides while the lock is showing."),
         i("Tasks and business records", BUILT,
             "app-private storage",
             "Task lists, customers, stock, orders and money, kept on this tablet."),
@@ -118,6 +118,21 @@ public class FeatureList {
         i("Reference notes about your other apps", BUILT,
             "app assets",
             "Notes the brains can use (More \u2192 GSAI and Sevz knowledge)."),
+        i("Web search and web pictures", BUILT,
+            "WebView, INTERNET, DuckDuckGo with kp=1",
+            "Free search and picture results with strict safe search. Online access can be turned off in Settings. Pages open in the in-app browser."),
+        i("A browser panel inside the app", BUILT,
+            "WebView (https only, no file access, no saved passwords)",
+            "Open a page beside a chat. Addresses that are not https stay out. You can still open a page in your own browser."),
+        i("Bot runtime API on this tablet", BUILT,
+            "ServerSocket bound to 127.0.0.1:8097, Authorization Bearer token",
+            "Local apps can create bots, send prompts, read transcripts and schedule wakes. Loopback only, a token is required, and a bot is deleted only after confirmed=true."),
+        i("Text from a PDF attached to a bot", BUILT,
+            "pure Java PDF text extract (FlateDecode, Tj/TJ)",
+            "The bot runtime reads the text layer of a PDF you attach. Scanned, image-only, or encrypted PDFs are reported plainly. Picking a PDF in a typed chat is still not built."),
+        i("Sister apps hand work in without the lock screen", BUILT,
+            "exported ECOSYSTEM_HANDOFF, signature-level ECOSYSTEM_AUTH, Binder calling-uid cert pin",
+            "Sevz, Great Source AI or SourceHub, when Android confirms their signing key, can hand a summary to a bot without the lock screen. Anyone else is refused."),
 
         // ----- doable -----
         i("Attach files or photos to a chat", DOABLE,
@@ -147,9 +162,6 @@ public class FeatureList {
         i("Read a PDF or document you pick", DOABLE,
             "PdfRenderer, ACTION_OPEN_DOCUMENT",
             "Open a file you choose and use its pages or text. Not built yet (invoices you create can already be opened)."),
-        i("Web search as a tool", DOABLE,
-            "INTERNET plus a search API, or Custom Tabs / WebView",
-            "A first-class search or an in-app page view is possible. Not built as its own tool yet."),
         i("Multi-step research with saved notes and sources", DOABLE,
             "app logic plus INTERNET and app storage or Drive (no special Android API)",
             "A longer research job that keeps notes and links is possible with tools already in the app. Not built as its own mode yet."),
@@ -186,9 +198,6 @@ public class FeatureList {
         i("On-device translation", DOABLE,
             "ML Kit Translation, or INTERNET to a model",
             "Translate text on this tablet or through a model you allow. Not built yet."),
-        i("A browser panel inside the app", DOABLE,
-            "WebView or CustomTabsIntent",
-            "Open a page beside a chat. Not built yet (links already open in your browser)."),
         i("Picture generation through an online model", DOABLE,
             "INTERNET to an image API you allow (not an Android API)",
             "Not built in SourceBots. Would need a provider you approve, and would stay hidden until tested."),
@@ -262,7 +271,7 @@ public class FeatureList {
             "SourceBots does not manage other people's accounts or assistants."),
         i("Bypassing the app lock, or showing the Helper bubble while SourceBots is locked", DECLINED,
             "in-app lock; HelperService.setAppLocked",
-            "The lock code, the lock flow and the 30-second timeout stay as they are. The bubble hides while the lock is showing and comes back after you enter your code."),
+            "The lock code, Lock now and the lock flow stay as they are. The bubble hides while the lock is showing and comes back after you enter your code. Only a signature-verified sister app may hand work in without the lock; nothing else can."),
     };
 
     private static Item i(String name, String status, String api, String note) {
@@ -299,7 +308,7 @@ public class FeatureList {
     public static String intro() {
         return "This page lists research-assistant capabilities on this tablet, mapped to the Android tool each one uses.\n\n"
             + "Built is in the app today. Doable later could be added with Android's own tools (or a network API you would have to allow). Declined will not be added.\n\n"
-            + "SourceBots " + VERSION + ". Nothing on this list has been tried on a real tablet in this version.";
+            + "SourceBots " + VERSION + ".";
     }
 
     public static String pageText() {
