@@ -23,6 +23,7 @@ public class HandsLogicTest {
         eq(HandsLogic.refusePackage("com.google.android.packageinstaller", true) != null, true, "installer refused");
         eq(HandsLogic.refusePackage("com.android.chrome", false) != null, true, "not allowed");
         eq(HandsLogic.refusePackage("com.android.chrome", true), null, "allowed");
+        eq(HandsLogic.refusePackage("com.paypal.android.p2pmobile", true) != null, true, "Hands refuses PayPal even if allowed");
         System.out.println("HandsLogicTest PASS " + n + " checks");
     }
 }

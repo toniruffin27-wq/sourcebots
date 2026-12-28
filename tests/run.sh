@@ -17,7 +17,7 @@ j() { javac -encoding UTF-8 -d "$UT" "$@"; }
 r() { java -cp "$UT" "$@"; }
 rj() { java -cp "$UT:$JSON" "$@"; }
 
-j app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/SourceCloudBridge.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/SealedBox.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/ShareLogic.java app/src/main/java/com/sourcebots/app/BrainCycle.java app/src/main/java/com/sourcebots/app/ModelCycle.java tests/ModelCycleTest.java tests/ShareLogicTest.java tests/BrainCycleTest.java tests/BuildLogicTest.java tests/BuildGuardTest.java tests/UpdateLogicTest.java tests/HandsLogicTest.java tests/SchedLogicTest.java
+j app/src/main/java/com/sourcebots/app/UpdateLogic.java app/src/main/java/com/sourcebots/app/BuildLogic.java app/src/main/java/com/sourcebots/app/SourceCloudBridge.java app/src/main/java/com/sourcebots/app/BuildGuard.java app/src/main/java/com/sourcebots/app/SealedBox.java app/src/main/java/com/sourcebots/app/HelperLogic.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/ShareLogic.java app/src/main/java/com/sourcebots/app/BrainCycle.java app/src/main/java/com/sourcebots/app/ModelCycle.java tests/ModelCycleTest.java tests/ShareLogicTest.java tests/BrainCycleTest.java tests/BuildLogicTest.java tests/BuildGuardTest.java tests/UpdateLogicTest.java tests/HandsLogicTest.java tests/SchedLogicTest.java
 r com.sourcebots.app.BuildLogicTest
 r com.sourcebots.app.BuildGuardTest
 r com.sourcebots.app.UpdateLogicTest
@@ -37,6 +37,12 @@ r com.sourcebots.app.FloatLogicTest
 
 j app/src/main/java/com/sourcebots/app/HelperLogic.java tests/HelperLogicTest.java
 r com.sourcebots.app.HelperLogicTest
+
+j app/src/main/java/com/sourcebots/app/HelperLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/VaultLogic.java app/src/main/java/com/sourcebots/app/SafetyPolicy.java tests/SafetyPolicyTest.java
+r com.sourcebots.app.SafetyPolicyTest
+
+j app/src/main/java/com/sourcebots/app/HelperLogic.java app/src/main/java/com/sourcebots/app/SchedLogic.java app/src/main/java/com/sourcebots/app/SafetyPolicy.java app/src/main/java/com/sourcebots/app/ExtrasLogic.java tests/ExtrasLogicTest.java
+r com.sourcebots.app.ExtrasLogicTest
 
 j app/src/main/java/com/sourcebots/app/FeatureList.java tests/FeatureListTest.java
 r com.sourcebots.app.FeatureListTest
@@ -85,7 +91,8 @@ r com.sourcebots.app.SettingsPagesTest
 j tests/LockHashTest.java
 java -cp "$UT" LockHashTest
 
-j -cp "$UT:$JSON" app/src/main/java/com/sourcebots/app/AppVersion.java app/src/main/java/com/sourcebots/app/FeatureList.java tests/V0817ProductionTest.java
+j -cp "$UT:$JSON" app/src/main/java/com/sourcebots/app/AppVersion.java app/src/main/java/com/sourcebots/app/FeatureList.java tests/V0817ProductionTest.java tests/V0818ExtrasTest.java
 rj com.sourcebots.app.V0817ProductionTest
+rj com.sourcebots.app.V0818ExtrasTest
 
 echo "ALL JVM TESTS PASSED"

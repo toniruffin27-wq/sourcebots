@@ -7,8 +7,8 @@ public class V0817ProductionTest {
     static void ok(boolean c, String m) { n++; if (!c) throw new AssertionError(m); }
     static String f(String p) throws Exception { return new String(Files.readAllBytes(Paths.get(p)), "UTF-8"); }
     public static void main(String[] x) throws Exception {
-        eq(AppVersion.NAME, "0.8.17", "AppVersion.NAME");
-        eq(AppVersion.CODE, 37, "AppVersion.CODE");
+        eq(AppVersion.NAME, "0.8.18", "AppVersion.NAME");
+        eq(AppVersion.CODE, 38, "AppVersion.CODE");
         eq(FeatureList.VERSION, AppVersion.NAME, "FeatureList tracks AppVersion");
         String gradle = f("app/build.gradle");
         ok(gradle.contains("compileSdk 35") && gradle.contains("targetSdk 35"), "Play-ready SDK 35");
@@ -25,7 +25,7 @@ public class V0817ProductionTest {
         ok(main.contains("if (u.startsWith(\"https://\")) return false;"), "webview https only");
         ok(!main.contains("u.startsWith(\"http://\")) return false"), "webview does not load http");
         ok(main.contains("REQ_VOICE_PERM"), "voice input asks for the microphone");
-        ok(main.contains("Type a message, or use the microphone."), "empty send explained");
+        ok(main.contains("Type a message, attach a file, or use the microphone.") || main.contains("Type a message, or use the microphone."), "empty send explained");
         ok(main.contains("Create a bot first."), "send with no bot explained");
         String vault = f("app/src/main/java/com/sourcebots/app/VaultActivity.java");
         ok(vault.contains("Screenshots stay unrestricted"), "vault copy matches standing rule");
@@ -70,7 +70,7 @@ public class V0817ProductionTest {
         String ci = f(".github/workflows/ci.yml");
         ok(ci.contains("tests/run.sh"), "PR CI runs the real javac tests");
         String run = f("tests/run.sh");
-        ok(run.contains("V0817ProductionTest") && run.contains("LockHashTest") && run.contains("ConnSpecTest") && run.contains("PdfTextTest"), "runner covers the production suite");
+        ok(run.contains("V0817ProductionTest") && run.contains("V0818ExtrasTest") && run.contains("LockHashTest") && run.contains("ConnSpecTest") && run.contains("PdfTextTest"), "runner covers the production suite");
         System.out.println("V0817ProductionTest PASS (" + n + " checks)");
     }
 }

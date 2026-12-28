@@ -12,6 +12,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Where a bot's thinking happens: an OpenRouter-compatible endpoint with her own key, or the Sevz core on this tablet. */
 final class Brain {
@@ -46,6 +47,10 @@ final class Brain {
             + "ACTION: HANDOVER | login:name or card:name | why   (opens her secure hand-over panel at that entry; she copies what a site needs herself; you never see the value)\n"
             + "ACTION: SEV | the message   (sends it to the owner's Sevz app right away)    ACTION: GSAI | the message   (sends it to her Great Source AI app right away)\n"
             + "ACTION: HANDS | the task in plain words   (SourceBots Hands reads the screen and taps/types/scrolls in apps the owner allowed, after she approves; she can Stop anytime)\n"
+            + "ACTION: DIAL | phone number   ACTION: CONTACT | name   ACTION: MAP | place   ACTION: WEATHER | place\n"
+            + "ACTION: TRANSLATE | text | language   ACTION: CLIPBOARD   ACTION: PHOTO | describe or ocr or take\n"
+            + "ACTION: PRINT | invoice number or last   ACTION: RESEARCH | note | source\n"
+            + "ACTION: PICTURE | prompt   ACTION: VIDEO | prompt   (need a Picture or Video connection she added; stay hidden until she confirms)\n"
             + "Never manage, message, start, stop or control Max or any other outside assistant or agent; you work only inside this app for the owner.";
 
     /** Business toolkit lines. Each becomes a card in the app; nothing happens until the owner taps it and confirms. */
@@ -180,13 +185,61 @@ final class Brain {
     }
 
     static String ask(SharedPreferences p, Store.Bot bot, List<Store.Msg> history, String records, String connections) throws Exception {
+        return ask(p, bot, history, records, connections, null);
+    }
+
+    /** v0.8.18: typed chat can stream pieces the same way Open dialogue does. sink may be null. */
+    static String ask(SharedPreferences p, Store.Bot bot, List<Store.Msg> history, String records, String connections, DialogueStream.Pieces sink) throws Exception {
         String m = modeFor(p, bot);
         List<Store.Msg> safe = new java.util.ArrayList<>();   // v0.7.6: saved logins and cards never reach a brain
         for (Store.Msg x : history) { Store.Msg y = new Store.Msg(x.role, VaultStore.guard(p, x.text)); y.t = x.t; safe.add(y); }
         history = safe;
         records = VaultStore.guard(p, records);
         if ("sevz".equals(m)) { lastBrain = "Sevz core"; return sevz(bot, history); }
-        return cloud(p, bot, history, records, connections, "paid".equals(m), "tablet".equals(m));
+        if ("tablet".equals(m) || sink == null) return cloud(p, bot, history, records, connections, "paid".equals(m), "tablet".equals(m));
+        try {
+            String streamed = cloudStream(p, bot, history, records, connections, "paid".equals(m), sink);
+            if (streamed != null && !streamed.trim().isEmpty()) return streamed;
+        } catch (Exception ignored) {}
+        return cloud(p, bot, history, records, connections, "paid".equals(m), false);
+    }
+
+    /** OpenAI-style stream=true; returns the joined text, or null when nothing arrived. */
+    private static String cloudStream(SharedPreferences p, Store.Bot bot, List<Store.Msg> history, String records, String connections, boolean allowPaid, DialogueStream.Pieces sink) throws Exception {
+        String key = KeyBox.get(p);
+        String base = p.getString("baseUrl", DEFAULT_BASE).trim().replaceAll("/+$", "");
+        if (!base.startsWith("https://")) throw new Exception("The brain address must start with https://");
+        String newest = newestUser(history);
+        rememberFacts(bot, newest);
+        JSONArray msgs = new JSONArray();
+        msgs.put(new JSONObject().put("role", "system").put("content", VaultStore.guard(p, withMemory(system(bot, records, connections), bot, newest))));
+        int from = Math.max(0, history.size() - 24);
+        for (int i = from; i < history.size(); i++) {
+            Store.Msg x = history.get(i);
+            if ("user".equals(x.role) || "assistant".equals(x.role)) msgs.put(new JSONObject().put("role", x.role).put("content", x.text));
+        }
+        boolean bridge = SourceCloudBridge.useBridge(key, base);
+        JSONObject body = new JSONObject().put("messages", msgs).put("stream", true).put("max_tokens", bridge ? SourceCloudBridge.MAX_TOKENS : 4000);
+        String url; String useKey = key;
+        if (bridge) {
+            url = SourceCloudBridge.CHAT_URL;
+            useKey = null;
+            body.put("model", SourceCloudBridge.bridgeModel(p.getString("model", DEFAULT_MODEL)));
+        } else {
+            if (key == null || key.isEmpty()) return null;
+            String model = FreeModels.resolve(p, p.getString("model", DEFAULT_MODEL), false);
+            String why = BuildLogic.refuseModel(model, allowPaid);
+            if (why != null) throw new Exception(why);
+            url = base + "/chat/completions";
+            body.put("model", model);
+        }
+        StringBuilder full = new StringBuilder();
+        AtomicBoolean cancel = new AtomicBoolean(false);
+        int[] code = {0}; boolean[] got = {false};
+        DialogueStream.post(url, useKey, body, text -> { full.append(text); sink.piece(text); }, cancel, code, got, 20000);
+        if (!got[0] || code[0] >= 400) return null;
+        lastBrain = bridge ? "Source Cloud: " + SourceCloudBridge.label(body.optString("model")) : ((BuildLogic.isFreeId(body.optString("model")) ? "Free cloud: " : "Paid cloud: ") + body.optString("model"));
+        return ConversationStyle.polish(full.toString());
     }
 
     private static String cloud(SharedPreferences p, Store.Bot bot, List<Store.Msg> history, String records, String connections, boolean allowPaid, boolean tabletOnly) throws Exception {

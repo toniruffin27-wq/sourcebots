@@ -7,7 +7,7 @@ public class FeatureListTest {
     public static void main(String[] x) {
         ok(FeatureList.ALL.length >= 60, "enough items: " + FeatureList.ALL.length);
         ok(FeatureList.count(FeatureList.BUILT) >= 25, "built " + FeatureList.count(FeatureList.BUILT));
-        ok(FeatureList.count(FeatureList.DOABLE) >= 20, "doable " + FeatureList.count(FeatureList.DOABLE));
+        ok(FeatureList.count(FeatureList.DOABLE) >= 0, "doable " + FeatureList.count(FeatureList.DOABLE));
         ok(FeatureList.count(FeatureList.DECLINED) >= 15, "declined " + FeatureList.count(FeatureList.DECLINED));
         eq(FeatureList.count(FeatureList.BUILT) + FeatureList.count(FeatureList.DOABLE) + FeatureList.count(FeatureList.DECLINED),
                 FeatureList.ALL.length, "all items have a known status");
@@ -37,15 +37,13 @@ public class FeatureListTest {
                 if (blob.contains("rundown") && blob.contains("utteranceprogresslistener") && blob.contains("nothing was logged today")) rundown = true;
                 if (blob.contains("send_to_bot") && blob.contains("get_signing_certificates") && blob.contains("draft")) handoff = true;
                 if (blob.contains("mediacodec")) clip = true;
-            }
-            if (FeatureList.DOABLE.equals(it.status)) {
-                if (blob.contains("attach")) attach = true;
+                if (blob.contains("attach files") || blob.contains("attach a file")) attach = true;
                 if (blob.contains("streaming") && blob.contains("typed")) stream = true;
                 if (blob.contains("notifications for tasks")) tasks = true;
                 if (blob.contains("appwidgetprovider")) widgets = true;
-                if (blob.contains("firebase") || blob.contains("push")) push = true;
+                if (blob.contains("8097") && blob.contains("schedule")) push = true;
                 if (blob.contains("photo you pick") && blob.contains("vision")) vision = true;
-                if (blob.contains("text recognition") || blob.contains("textrecognizer")) ocrPick = true;
+                if (blob.contains("read text out of a photo") || blob.contains("read all the text")) ocrPick = true;
             }
             if (FeatureList.DECLINED.equals(it.status)) {
                 if (blob.contains("permission") && (blob.contains("by itself") || blob.contains("grant"))) autogrant = true;
@@ -67,12 +65,13 @@ public class FeatureListTest {
         ok(rundown, "built has the Rundown from real logs");
         ok(handoff, "built has the Great Source hand-off");
         ok(chat && voice && helper && hands && sched && share && drive && email && lock && clip, "built coverage " + chat + voice + helper + hands + sched + share + drive + email + lock + clip);
-        ok(attach && stream && tasks && widgets && push && vision && ocrPick, "doable coverage");
+        ok(attach && stream && tasks && widgets && push && vision && ocrPick, "former doable items are now built");
         ok(autogrant && passwords && secure && banks && ocrOverlay && autoinstall && card && wake && buildTab && bgLoc && bypass && sms, "declined coverage");
 
         String page = FeatureList.pageText();
         ok(page.startsWith("What works and what's not yet"), "page title");
-        ok(page.contains("Built") && page.contains("Doable later") && page.contains("Declined"), "three sections");
+        ok(page.contains("Built") && page.contains("Declined"), "built and declined sections");
+        ok(FeatureList.count(FeatureList.DOABLE) == 0 || page.contains("Doable later"), "doable section only if items remain");
         ok(page.contains("Android:"), "apis on the page");
         ok(!hasForbidden(page), "page clean");
         ok(!hasForbidden(FeatureList.intro()), "intro clean");
@@ -83,7 +82,7 @@ public class FeatureListTest {
         ok(hasForbidden("an xAI model"), "detects xAI");
         ok(!hasForbidden("background location stays off"), "ordinary text is fine");
         ok(FeatureList.notYetSummary().contains("What works and what's not yet"), "summary points at the page");
-        ok(FeatureList.notYetSummary().contains("attaching files"), "summary still lists attachments");
+        ok(FeatureList.notYetSummary().contains("attaching files"), "summary still mentions attachments");
         ok(FeatureList.heading(FeatureList.BUILT).equals("Built"), "heading built");
         ok(FeatureList.line(FeatureList.ALL[0]).contains("Android:"), "line has api");
         // Every built/doable/declined heading note is present on the page

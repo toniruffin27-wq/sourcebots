@@ -44,7 +44,7 @@ final class SettingsPages {
             "brain mode paid free tablet", "model grok gpt claude gemini deepseek llama qwen openrouter key base url cloud bridge",
             "conversation natural tone style flow", "memory remember facts preferences", "voice speech speak tts source voice",
             "appearance day night theme dark light", "online web access search browser internet", "screen control hands accessibility navigation",
-            "lock code pin 0110", "connections email post buy delete api", "activity log history", "github play store token",
+            "lock code pin 0110 fingerprint face biometric assistant", "connections email post buy delete api", "activity log history", "github play store token",
             "apps change create build install", "runtime api token bots transcripts", "sevz sev termux core", "bots can do actions",
             "works not yet features", "about version"};
 

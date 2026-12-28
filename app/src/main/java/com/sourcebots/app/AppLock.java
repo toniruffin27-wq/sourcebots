@@ -6,6 +6,10 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.Build;
+import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
@@ -150,6 +154,17 @@ final class AppLock extends FrameLayout {
             pad.addView(row);
         }
         col.addView(pad);
+        if (canBiometric(ctx)) {
+            TextView bio = new TextView(ctx);
+            bio.setText("Use fingerprint or face");
+            bio.setTextColor(Color.parseColor("#D4AF5A"));
+            bio.setTextSize(16);
+            bio.setGravity(Gravity.CENTER);
+            bio.setPadding(0, dp(12), 0, dp(4));
+            bio.setContentDescription("Unlock with fingerprint or face, in addition to your code");
+            bio.setOnClickListener(v -> tryBiometric());
+            col.addView(bio);
+        }
         TextView foot = new TextView(ctx);
         foot.setText("Private \u00B7 on this device");
         foot.setTextColor(Color.parseColor(day ? "#4A3A22" : "#B3E3EEE9"));
@@ -165,6 +180,41 @@ final class AppLock extends FrameLayout {
     }
 
     private int dp(float v) { return (int) (v * dens + 0.5f); }
+
+    static boolean canBiometric(Context ctx) {
+        try {
+            BiometricManager bm = ctx.getSystemService(BiometricManager.class);
+            if (bm == null) return false;
+            int r = Build.VERSION.SDK_INT >= 30
+                    ? bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                    : bm.canAuthenticate();
+            return r == BiometricManager.BIOMETRIC_SUCCESS;
+        } catch (Exception e) { return false; }
+    }
+
+    /** Fingerprint or face beside the code. Does not replace the code or the lock flow. */
+    void tryBiometric() {
+        if (newCode || verifyOverride != null) return;
+        if (lockedOut()) return;
+        try {
+            BiometricPrompt prompt = new BiometricPrompt.Builder(getContext())
+                    .setTitle("Unlock SourceBots")
+                    .setSubtitle("Your code still works. This does not replace it.")
+                    .setNegativeButton("Use code", getContext().getMainExecutor(), (d, w) -> {})
+                    .build();
+            prompt.authenticate(new CancellationSignal(), getContext().getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                    p.edit().putInt("lockFails", 0).apply();
+                    entry.setLength(0); render(); status.setText("");
+                    done.unlocked();
+                }
+                @Override public void onAuthenticationError(int errorCode, CharSequence errString) {
+                    if (errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED || errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED) return;
+                    status.setText(errString == null ? "Couldn't use fingerprint or face." : errString.toString());
+                }
+            });
+        } catch (Exception e) { status.setText("Couldn't use fingerprint or face."); }
+    }
 
     /** Show the pad fresh (set-up mode if no PIN yet). */
     void reset() {

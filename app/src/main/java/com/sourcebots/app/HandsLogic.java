@@ -62,6 +62,7 @@ final class HandsLogic {
         if (pkg.equals("com.sourcebots.app")) return null;   // its own overlay/screens: reading only, actions are refused by the service
         if (pkg.equals("com.android.settings") || pkg.contains("packageinstaller") || pkg.contains("permissioncontroller"))
             return "Hands doesn't touch Android Settings, the installer or permission screens.";
+        if (HelperLogic.blockedPackage(pkg)) return "Hands doesn't tap banking, payment or wallet apps.";
         if (!allowedByKate) return "You haven't allowed Hands in " + pkg + ". Turn it on in Hands \u2192 Allowed apps.";
         return null;
     }
