@@ -496,14 +496,14 @@ public class MainActivity extends Activity {
         String st = !CallService.active ? "Call ended" : CallService.muted ? "Muted" : CallService.label(CallService.state) + (CallService.state == CallService.State.LISTENING || CallService.state == CallService.State.THINKING ? "\u2026" : "");
         callStatus.setText(st);
         callStatus.setContentDescription("Call status: " + st);
-        callBrain.setText(CallService.brain.isEmpty() ? "Free models first, Sev on the tablet as fallback" : "Answered by: " + CallService.brain);
+        callBrain.setText(CallService.brain.isEmpty() ? "Source Cloud first, then free models, with the tablet as fallback" : "Answered by: " + CallService.brain);
         callHeard.setText(CallService.heard.isEmpty() ? "You: \u2026" : "You: " + CallService.heard);
         callSaid.setText(CallService.said.isEmpty() ? CallService.botName + ": \u2026" : CallService.botName + ": " + CallService.said);
         callMute.setText(CallService.muted ? "Unmute" : "Mute");
         callMute.setContentDescription(CallService.muted ? "Unmute the microphone" : "Mute the microphone");
     }
 
-    /** Lock covers everything (dialogs closed, screenshots blocked) until the code is right. */
+    /** Lock covers everything (dialogs closed, Helper bubble hidden) until the code is right. Screenshots stay unrestricted. */
     private void showLock() {
         for (AlertDialog d : new ArrayList<>(dialogs)) try { d.dismiss(); } catch (Exception ignored) {}
         dialogs.clear();
@@ -1747,7 +1747,7 @@ public class MainActivity extends Activity {
         if (!handsOn()) { showHands(); return; }
         StringBuilder allowed = new StringBuilder();
         for (String k : prefs.getAll().keySet()) if (k.startsWith("handsAllow:") && prefs.getBoolean(k, false)) allowed.append(allowed.length() == 0 ? "" : ", ").append(k.substring(11));
-        showThemed(themedDialog("Let " + bot.name + " use the tablet?").setView(wrap(withText("Task: " + task + "\n\nAllowed apps: " + (allowed.length() == 0 ? "none yet (Hands \u2192 Allowed apps)" : allowed) + "\n\nA red STOP button stays at the top of the screen. It will ask you before buying, sending, posting or deleting anything, and never types passwords.")))
+        showThemed(themedDialog("Let " + bot.name + " use the tablet?").setView(wrap(withText("Task: " + task + "\n\nAllowed apps: " + (allowed.length() == 0 ? "none yet (Hands \u2192 Allowed apps)" : allowed) + "\n\nA red STOP button stays at the top of the screen. Buys, pays, posts or deletes only when the task says so, without asking again. It never types passwords.")))
                 .setPositiveButton("Cancel", null)
                 .setNegativeButton("Start", (x, y) -> {
                     try {

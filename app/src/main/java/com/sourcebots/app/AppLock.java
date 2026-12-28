@@ -16,6 +16,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 
@@ -50,7 +51,7 @@ final class AppLock extends FrameLayout {
 
     static boolean check(SharedPreferences p, String pin) {
         String salt = p.getString("lockSalt", DEFAULT_SALT), h = p.getString("lockHash", DEFAULT_HASH);
-        return MessageDigest.isEqual(hash(salt, pin).getBytes(), h.getBytes());
+        return MessageDigest.isEqual(hash(salt, pin).getBytes(StandardCharsets.UTF_8), h.getBytes(StandardCharsets.UTF_8));
     }
 
     static void setPin(SharedPreferences p, String pin) {
@@ -252,11 +253,11 @@ final class AppLock extends FrameLayout {
         int fails = p.getInt("lockFails", 0) + 1;
         if (fails >= 5) {
             p.edit().putInt("lockFails", 0).putLong("lockUntil", System.currentTimeMillis() + LOCKOUT_MS).apply();
-            shakeAndClear("Wrong PIN. Too many tries. Wait 30 seconds.");
+            shakeAndClear("Wrong code. Too many tries. Wait 30 seconds.");
             tickLockout();
         } else {
             p.edit().putInt("lockFails", fails).apply();
-            shakeAndClear("Wrong PIN. " + (5 - fails) + (5 - fails == 1 ? " try" : " tries") + " left.");
+            shakeAndClear("Wrong code. " + (5 - fails) + (5 - fails == 1 ? " try" : " tries") + " left.");
         }
     }
 

@@ -146,7 +146,11 @@ public class CallService extends Service {
             nm.createNotificationChannel(ch);
         }
         Notification n = note();
-        startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);   // minSdk is 29
+        if (Build.VERSION.SDK_INT >= 30) {
+            startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        } else {
+            startForeground(NOTE_ID, n);
+        }
     }
 
     private Notification note() {
