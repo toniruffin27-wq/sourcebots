@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
     static final String GOLD = "#D4AF5A";
     static final int REQ_FLOAT_PIC = 16;
     static final int REQ_PHOTO = 11, REQ_VOICE = 12, REQ_DEL_FILE = 13, REQ_CLIP_PICS = 14, REQ_DRIVE_UP = 15;
+    static final int REQ_ATTACH = 17, REQ_CAMERA = 18, REQ_CONTACT = 19, REQ_PDF = 20, REQ_CAMERA_PERM = 21, REQ_LOC = 22;
     static final Pattern SECRET = Pattern.compile("(?i)\\b(password|passcode|passwd|pin|otp|one[- ]time code|security code|cvv|cvc)\\b\\s*(is|:|=)\\s*\\S+");
     static final Pattern CARD = Pattern.compile("\\b(?:\\d[ -]?){13,19}\\b");
     static final String NOT_YET = FeatureList.notYetSummary();   // v0.7.5: short summary; full list is the What works page
@@ -119,6 +120,8 @@ public class MainActivity extends Activity {
     private BotHandoffActivity.Pending pendingHandoff = null;   // v0.7.9: Great Source -> named bot, waiting for the lock
     private String pendingShare = null;   // v0.7.1: text shared from another app, waiting for the lock + bot picker
     private String shareDraft = null;     // v0.7.1: draft to drop in the box of a bot created from the share picker
+    private Uri pendingAttach, cameraUri;
+    private String pendingAttachName, pendingAttachMime, pendingAssist, pendingPhotoMode, pendingMapPlace;
     private SchedUi schedUi;
     SchedUi sched() { if (schedUi == null) schedUi = new SchedUi(this); return schedUi; }
     private static boolean sSkipLockOnce = false;
@@ -167,6 +170,7 @@ public class MainActivity extends Activity {
         pendingPayments = getIntent().getBooleanExtra("openPayments", false);   // v0.7.7
         if (b == null) takeShare(getIntent());
         if (b == null) takeHandoff(getIntent());
+        if (b == null) takeAssist(getIntent());
         pendingOpenCall = getIntent().getBooleanExtra("openCall", false);
         CallService.listener = callListener;
         Sched.onChange = () -> ui.post(this::schedChanged);
@@ -208,7 +212,9 @@ public class MainActivity extends Activity {
         if (takeShare(i)) lockOrRun();   // shared text always goes through the app lock first
         if (handleEcosystemHandoff(i)) return;
         if (takeHandoff(i)) lockOrRun();   // v0.7.9: a Great Source hand-off also waits for the app lock
+        if (takeAssist(i)) lockOrRun();
         if (i.getBooleanExtra("openCall", false)) { pendingOpenCall = true; if (!locked) unlockedCall(); }
+        if ("task".equals(i.getStringExtra("open"))) { show("tasks"); }
     }
 
     /** v0.7.1: pick shared text out of an intent from ShareActivity. Returns true when there is some. */
@@ -387,6 +393,15 @@ public class MainActivity extends Activity {
             else toast("Voice input needs the microphone. You can allow it in Android Settings \u2192 Apps \u2192 SourceBots \u2192 Permissions.");
             return;
         }
+        if (code == REQ_CAMERA_PERM) {
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) takePhoto();
+            else toast("The camera stays off until you allow it.");
+            return;
+        }
+        if (code == REQ_LOC) {
+            extraHere();
+            return;
+        }
         if (code != REQ_CALL) return;
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startCall();
         else toast("Calls need the microphone. You can allow it in Android Settings \u2192 Apps \u2192 SourceBots \u2192 Permissions.");
@@ -536,6 +551,9 @@ public class MainActivity extends Activity {
         unlockedCall();
         offerShare();
         offerHandoff();
+        offerAssist();
+        refreshWidget();
+        pinShortcuts();
         String sb = pendingSchedBot;
         pendingSchedBot = null;
         if (pendingPayments) { pendingPayments = false; new PayUi(this).show(); }
@@ -701,6 +719,10 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(36), dp(44));
         mp.leftMargin = dp(2);
         inputBar.addView(mic, mp);
+        ImageButton att = barButton(R.drawable.ic_attach, "Attach a file or photo to this chat", v -> pickAttach());
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(36), dp(44));
+        ap.leftMargin = dp(2);
+        inputBar.addView(att, ap);
         send = goldButton("SEND");
         send.setContentDescription("Send to bot");
         send.setOnClickListener(v -> onSend());
@@ -1014,7 +1036,7 @@ public class MainActivity extends Activity {
                     haptic(v);
                     Store.Task t = new Store.Task();
                     t.botId = current.id; t.title = task;
-                    store.tasks.add(t); store.saveTasks();
+                    store.tasks.add(t); store.saveTasks(); notifyTask(t);
                     chip.setText("\u2713 In Tasks: " + clip(task, 40));
                     chip.setContentDescription("Added to Tasks: " + task);
                     chip.announceForAccessibility("Added to Tasks");
@@ -1108,10 +1130,16 @@ public class MainActivity extends Activity {
         if (current == null) { toast("Create a bot first."); return; }
         if (workingBot != null) { toast("A bot is still working"); return; }
         String text = input.getText().toString().trim();
-        if (text.isEmpty()) { toast("Type a message, or use the microphone."); return; }
+        if (text.isEmpty() && pendingAttach == null) { toast("Type a message, attach a file, or use the microphone."); return; }
         if (SECRET.matcher(text).find() || CARD.matcher(text).find()) {
             addSystem("That looks like a password, PIN, code or card number, so it was not sent or saved. Bots never need those. Remove it and try again.", null);
             return;
+        }
+        if (pendingAttach != null) {
+            String note = ingestAttach(pendingAttach, pendingAttachName, pendingAttachMime, text);
+            pendingAttach = null; pendingAttachName = pendingAttachMime = null;
+            if (note == null) return;
+            text = note;
         }
         input.setText("");
         msgs.add(new Store.Msg("user", text));
@@ -1122,14 +1150,27 @@ public class MainActivity extends Activity {
 
     private void ask(final Store.Bot bot, final List<Store.Msg> list) {
         workingBot = bot.id;
-        if ("chat".equals(screen) && bot == current) { messageList.addView(statusRow(bot.name + " is thinking\u2026")); scrollDown(); }
+        final TextView live = new TextView(this);
+        live.setTextColor(th.asstText);
+        live.setTextSize(15);
+        live.setBackground(bubbleBg(true));
+        live.setPadding(dp(13), dp(9), dp(13), dp(9));
+        live.setText(bot.name + " is thinking\u2026");
+        if ("chat".equals(screen) && bot == current && messageList != null) { messageList.addView(live, rowParams(false)); scrollDown(); }
         setBusyUi();
         final List<Store.Msg> snapshot = new ArrayList<>(list);
         final String records = biz.snapshot();
         final String connections = conns.forBrain();
+        final StringBuilder streamed = new StringBuilder();
         bg.execute(() -> {
             String reply = null, err = null;
-            try { reply = Brain.ask(prefs, bot, snapshot, records, connections); } catch (Exception e) { err = e.getMessage() == null ? e.toString() : e.getMessage(); }
+            try {
+                reply = Brain.ask(prefs, bot, snapshot, records, connections, piece -> ui.post(() -> {
+                    streamed.append(piece);
+                    live.setText(streamed);
+                    scrollDown();
+                }));
+            } catch (Exception e) { err = e.getMessage() == null ? e.toString() : e.getMessage(); }
             final String r = reply, er = err;
             ui.post(() -> {
                 workingBot = null;
@@ -1475,7 +1516,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < Store.STATUSES.length; i++) if (Store.STATUSES[i].equals(t.status)) sel = i;
         final AlertDialog[] d = new AlertDialog[1];
         d[0] = showThemed(themedDialog("Status").setSingleChoiceItems(Store.STATUSES, sel, (x, which) -> {
-            t.status = Store.STATUSES[which]; t.updated = System.currentTimeMillis(); store.saveTasks(); d[0].dismiss(); show("tasks");
+            t.status = Store.STATUSES[which]; t.updated = System.currentTimeMillis(); store.saveTasks(); notifyTask(t); d[0].dismiss(); show("tasks");
         }).setNegativeButton("Cancel", null));
     }
 
@@ -1519,7 +1560,7 @@ public class MainActivity extends Activity {
             Store.Task t = new Store.Task();
             t.title = s;
             t.botId = store.bots.get(rg.getCheckedRadioButtonId() - 1000).id;
-            store.tasks.add(t); store.saveTasks(); show("tasks");
+            store.tasks.add(t); store.saveTasks(); notifyTask(t); show("tasks");
         }).setNegativeButton("Cancel", null));
     }
 
@@ -2107,6 +2148,17 @@ public class MainActivity extends Activity {
             case "DRIVE": case "GMAIL": case "CLIP": case "KNOWLEDGE": return "Opens it in SourceBots.";
             case "HANDS": return f[1] + "\n(Asks your permission first. A Stop button stays on screen.)";
             case "HANDOVER": return (VaultLogic.handoverTarget(f[1]) == null ? "A saved login or card" : VaultLogic.handoverTarget(f[1])) + (f[2].isEmpty() ? "" : "\nWhy: " + f[2]) + "\n(Opens your secure hand-over panel. You copy what the site needs yourself. The bot never sees the value.)";
+            case "DIAL": return "Opens Phone with " + ExtrasLogic.dialNumber(f[1]) + " filled in. You place the call.";
+            case "CONTACT": return "Opens Contacts so you can pick " + (f[1].isEmpty() ? "a person" : f[1]) + ".";
+            case "MAP": return "Opens a map for " + f[1] + ".";
+            case "WEATHER": return "Looks up the weather for " + (f[1].isEmpty() ? "a place you name" : f[1]) + ".";
+            case "TRANSLATE": return "Translate into " + (f[2].isEmpty() ? "English" : f[2]) + ":\n" + f[1];
+            case "CLIPBOARD": return "Uses the text on the clipboard, if it is not a secret or a payment.";
+            case "PHOTO": return "Photo: " + (f[1].isEmpty() ? "pick or take one" : f[1]) + ". Not through Helper or Hands.";
+            case "PRINT": return "Print " + (f[1].isEmpty() ? "the last invoice or this page" : f[1]) + ".";
+            case "RESEARCH": return ExtrasLogic.researchLine(f[1], f[2]);
+            case "PICTURE": return ExtrasLogic.pictureCard(f[1]);
+            case "VIDEO": return ExtrasLogic.videoCard(f[1]);
             default: return "Today's agenda, unpaid orders, low stock and follow-ups, built from your saved records.";
         }
     }
@@ -2162,6 +2214,9 @@ public class MainActivity extends Activity {
             case "KNOWLEDGE": showKnowledge(); break;
             case "HANDS": askHands(current, f[1]); break;
             case "HANDOVER": openVault(VaultLogic.handoverTarget(f[1]), f.length > 2 ? f[2] : ""); break;
+            case "PHOTO": extraPhoto(f[1]); break;
+            case "CONTACT": pickContact(); break;
+            case "PRINT": extraPrint(f[1]); break;
         }
     }
 
@@ -2277,6 +2332,28 @@ public class MainActivity extends Activity {
                 biz.money.put(new JSONObject().put("type", "income".equalsIgnoreCase(f[1]) ? "income" : "expense").put("amount", Math.abs(a)).put("note", f[3]).put("date", date));
                 biz.save(); return "Saved in Money";
             }
+            case "DIAL": {
+                String why = ExtrasLogic.refuseDial(f[1]);
+                if (why != null) throw new Exception(why);
+                startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + ExtrasLogic.dialNumber(f[1]))));
+                return "Phone is open. You place the call.";
+            }
+            case "MAP": {
+                pendingMapPlace = f[1];
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ExtrasLogic.geoUri(f[1]))));
+                return "Map opened.";
+            }
+            case "WEATHER": extraWeather(f[1]); return "Looking up the weather\u2026";
+            case "TRANSLATE": {
+                String prompt = ExtrasLogic.translatePrompt(f[1], f[2]);
+                input.setText(prompt);
+                input.setSelection(input.getText().length());
+                return "Translation is in the message box. Tap SEND.";
+            }
+            case "CLIPBOARD": extraClipboard(); return null;
+            case "RESEARCH": addResearch(f[1], f[2]); return "Saved in Research notes.";
+            case "PICTURE": extraPicture("picture", f[1]); return null;
+            case "VIDEO": extraPicture("video", f[1]); return null;
         }
         return null;
     }
@@ -3287,7 +3364,7 @@ public class MainActivity extends Activity {
             case "sevz": settingsSevzPage(col); break;
             case "capabilities": { LinearLayout card = settingsCard(col); settingsNote(card, "Bots can email, post, buy and delete for you. Buy, Delete, Email, Post and Do run when you ask. Nothing is claimed done until the app says so. Anything consequential still waits for your one confirmation."); settingsButton(card, "Connections\u2026", v -> showConnections()); break; }
             case "works": { LinearLayout card = settingsCard(col); settingsNote(card, NOT_YET); settingsButton(card, "What works and what's not yet", v -> show("works")); break; }
-            case "about": { LinearLayout card = settingsCard(col); settingsNote(card, AppVersion.LABEL + " \u2014 " + AppVersion.HARDWARE + ".\nNew in 0.8.17: What works matches the app (web search, in-app https browser, Source Voice, bot runtime, sister-app hand-off), the in-app browser is https only, voice input asks for the microphone, empty send is explained, and Play-ready SDK 35. New in 0.8.16: Source Cloud AI Bridge connected automatically with no key to paste, including the frontier Grok 4.7 option; warm, continuous conversational flow with saved memory; every Settings item opens its own page with Back; crisper executive gold-trim finish on the approved zero-blue v7 palette."); settingsButton(card, "About SourceBots (full notes)", v -> showAboutDialog()); break; }
+            case "about": { LinearLayout card = settingsCard(col); settingsNote(card, AppVersion.LABEL + " \u2014 " + AppVersion.HARDWARE + ".\nNew in 0.8.18: former doable items are in the app (chat attach, streaming typed chat, task notifications, widget, tile, camera, photo describe/OCR, PDF pick, weather, maps, dial, contacts, print, translation, clipboard, research notes, assistant button, fingerprint or face beside the code). Declined items stay refused and are enforced in this build.\nNew in 0.8.17: What works matches the app (web search, in-app https browser, Source Voice, bot runtime, sister-app hand-off), the in-app browser is https only, voice input asks for the microphone, empty send is explained, and Play-ready SDK 35. New in 0.8.16: Source Cloud AI Bridge connected automatically with no key to paste, including the frontier Grok 4.7 option; warm, continuous conversational flow with saved memory; every Settings item opens its own page with Back; crisper executive gold-trim finish on the approved zero-blue v7 palette."); settingsButton(card, "About SourceBots (full notes)", v -> showAboutDialog()); break; }
         }
         return h[0];
     }
@@ -3404,8 +3481,10 @@ public class MainActivity extends Activity {
 
     private void settingsLockPage(LinearLayout col) {
         LinearLayout card = settingsCard(col);
-        settingsNote(card, "SourceBots asks for your code only when it starts fresh or when you tap Lock now. Switching apps, Home, screen timeout and DeX or Multi-Window never ask again.");
+        settingsNote(card, "SourceBots asks for your code only when it starts fresh or when you tap Lock now. Switching apps, Home, screen timeout and DeX or Multi-Window never ask again. Fingerprint or face sits beside the code and does not replace it.");
         settingsButton(card, "\uD83D\uDD12  Lock now", v -> lockNow());
+        if (AppLock.canBiometric(this)) settingsButton(card, "Try fingerprint or face", v -> { lock.setVisibility(View.VISIBLE); lock.bringToFront(); locked = true; lock.tryBiometric(); });
+        settingsButton(card, "Set as the tablet assistant button", v -> requestAssistantRole());
         settingsButton(card, "Change code", v -> {
             lock.setVisibility(View.VISIBLE);
             lock.bringToFront();
@@ -3735,6 +3814,12 @@ public class MainActivity extends Activity {
         pm.getMenu().add(0, 35, 0, "Payments (recurring, PIN)\u2026");
         pm.getMenu().add(0, 36, 0, "Rundown (today, read aloud)\u2026");
         pm.getMenu().add(0, 42, 0, "Bot runtime panel\u2026");   // v0.8.11
+        pm.getMenu().add(0, 43, 0, "Research notes\u2026");
+        pm.getMenu().add(0, 44, 0, "Print\u2026");
+        pm.getMenu().add(0, 45, 0, "Weather\u2026");
+        pm.getMenu().add(0, 46, 0, "Look up a contact\u2026");
+        pm.getMenu().add(0, 47, 0, "Clipboard to this bot");
+        pm.getMenu().add(0, 48, 0, "Notifications from other apps\u2026");
         pm.getMenu().add(0, 41, 0, "Lock now");   // v0.8.11
         pm.getMenu().add(0, 1, 0, "What works and what's not yet");
         pm.getMenu().add(0, 2, 0, "About SourceBots");
@@ -3770,6 +3855,12 @@ public class MainActivity extends Activity {
             else if (id == 40) crossBotSearch();
             else if (id == 41) lockNow();
             else if (id == 42) showRuntimePanel();
+            else if (id == 43) showResearch();
+            else if (id == 44) extraPrint("");
+            else if (id == 45) extraWeather("");
+            else if (id == 46) pickContact();
+            else if (id == 47) extraClipboard();
+            else if (id == 48) showNoticeSettings();
             else if (id == 1) show("works");
             else showThemed(themedDialog("About").setView(wrap(withText("" + AppVersion.LABEL + " — " + AppVersion.HARDWARE + ".\nNew in 0.8.13: Autonomous Self-Healing CI loop, unified signing key & single-ecosystem EcosystemBus/Provider, metallic gold trim & hexagonal command-deck icons.\nNew in 0.8.14: the classic Source pastel look is back: a very pastel baby-blue band at the top flowing into off-white/cream, soft gold and light peach that deepens toward the bottom, with metallic gold Sri Yantra and Star Tetrahedrons (later made static in 0.8.15), and the matching classic launcher icon, unrestricted screenshots, PDF parsing, queued-turn persistence, and readable deletion audit.\nNew in 0.8.15: Kate's approved v7 look. Zero blue: velvety matte gold at the top flowing through champagne-gold into light, medium and rich dark matte peach, with crisp static fine-line engraved gold Flower of Life, Seed of Life, Metatron's Cube, Sri Yantra, 3D Star Tetrahedron and 3D Icosahedron, and a matching launcher icon with an engraved gold Sri Yantra. The Day/Night switch stays.\nNew in 0.7.9: Great Source can send something to a named bot (\"send that to my bot Robert\"). After the app lock it goes to the nearest bot name, or asks which bot. It starts the bot only if Android confirms it came from the real Great Source app and you allowed it in Permissions; otherwise it waits as a draft for SEND. Buy, Delete, Install, Hands, Termux and app builds still stop for your tap.\nNew in 0.7.8: Rundown (More \u2192 Rundown). Today's entries from the activity log, and Sev's logs if you pull them through a Termux line you confirm, read aloud one at a time. Only real log entries; nothing is made up.\nNew in 0.7.7: Payments (More \u2192 Payments). Recurring payments to one merchant per rule, with a cap per payment, that run only after you confirm the rule with a payment PIN. This is not a certified payment system.\nNew in 0.7.6: Secure hand-over (More \u2192 Secure hand-over) for logins and cards. A screen with unrestricted screenshots, encrypted with an Android Keystore key. Bots only ever see placeholders like {{login:netflix}}, never the values. The card security code is never saved.\nNew in 0.7.5: a What works and what's not yet page (under More) that lists what this app can do on this tablet as built, doable later, or declined, with the Android tool for each. No new actions were added.\nNew in 0.7.4: the Helper bubble over other apps (More \u2192 Helper bubble). It reads only the text on the screen, out loud, and never reads passwords, secure screens, or banking, payment and wallet apps.\nNew in 0.7.3: floating windows for replies (Pop out), references, pictures and pages. Drag the title bar, resize from the corner, double-tap the title to fill the screen. They hide when the app locks.\nNew in 0.7.2: Open dialogue, a live voice call with a bot (the phone button next to the microphone). It keeps going in other apps, you can talk over it, and it never runs actions.\nNew in 0.7.1: share text from any app into a bot (after the lock; it waits as a draft until you tap SEND), and the Brain pill switches with one tap (long-press for settings).\nBots you create, each with its own look, instructions, chat and tasks.\nFonts: Italianno and Cormorant SC (SIL Open Font License)."))).setPositiveButton("OK", null));
             return true;
@@ -4296,8 +4387,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (res != RESULT_OK || data == null) return;
+        if (res != RESULT_OK) return;
+        if (req == REQ_CAMERA) { if (cameraUri != null) gotAttach(cameraUri, "image/jpeg"); return; }
+        if (data == null) return;
         if (req == REQ_PHOTO && data.getData() != null) savePhoto(data.getData());
+        if (req == REQ_ATTACH && data.getData() != null) gotAttach(data.getData(), data.getType());
+        if (req == REQ_CONTACT && data.getData() != null) gotContact(data.getData());
+        if (req == REQ_PDF && data.getData() != null) gotAttach(data.getData(), "application/pdf");
         if (req == REQ_DEL_FILE && data.getData() != null) finishDeleteFile(data.getData());
         if (req == REQ_DRIVE_UP && data.getData() != null) uploadToDrive(data.getData());
         if (req == REQ_FLOAT_PIC && data.getData() != null) floats.openPicture(data.getData(), data.getData().getLastPathSegment());
@@ -4317,6 +4413,282 @@ public class MainActivity extends Activity {
     // ===== v0.8.11 Part 9: Lock now, Bot runtime panel, confirmed bot delete =====
 
     /** Lock now: LockSession.manualLock() ends this process's unlock on purpose. Home, app switch, DeX and Multi-Window still never re-lock. */
+    // ===== v0.8.18 extras: attach, photo, weather, maps, contacts, clipboard, print, research, assistant =====
+
+    private boolean takeAssist(Intent i) {
+        if (i == null) return false;
+        if (!Intent.ACTION_ASSIST.equals(i.getAction()) && i.getStringExtra("assist") == null) return false;
+        CharSequence q = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (q == null) q = i.getStringExtra("query");
+        pendingAssist = ExtrasLogic.assistantUtterance(q == null ? "" : q.toString());
+        return true;
+    }
+
+    private void offerAssist() {
+        if (pendingAssist == null) return;
+        String t = pendingAssist; pendingAssist = null;
+        if (current == null) { shareDraft = t; toast("Assistant opened SourceBots. Create a bot, then SEND."); return; }
+        input.setText(t.equals("The assistant button opened SourceBots.") ? "" : t);
+        if (input.getText().length() > 0) input.setSelection(input.getText().length());
+        toast("From the assistant button.");
+    }
+
+    private void pickAttach() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf", "text/*"});
+        try { startActivityForResult(i, REQ_ATTACH); } catch (Exception e) { toast("No file picker found"); }
+    }
+
+    private void extraPhoto(String mode) {
+        pendingPhotoMode = mode == null ? "" : mode.toLowerCase(Locale.US);
+        if (pendingPhotoMode.contains("take")) { takePhoto(); return; }
+        pickAttach();
+    }
+
+    private void takePhoto() {
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMERA_PERM);
+            return;
+        }
+        try {
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "SourceBots-" + System.currentTimeMillis() + ".jpg");
+            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+            cameraUri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+            Intent i = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_OUTPUT, cameraUri);
+            startActivityForResult(i, REQ_CAMERA);
+        } catch (Exception e) { toast("No camera app found"); }
+    }
+
+    private void gotAttach(Uri uri, String mime) {
+        if (uri == null) return;
+        try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
+        String name = uri.getLastPathSegment();
+        pendingAttach = uri; pendingAttachName = name; pendingAttachMime = mime;
+        ExtrasLogic.Attach a = new ExtrasLogic.Attach(name, mime);
+        if ("describe".equals(pendingPhotoMode) || "ocr".equals(pendingPhotoMode) || "image".equals(a.kind)) {
+            String note = ingestAttach(uri, name, mime, pendingPhotoMode);
+            pendingPhotoMode = null;
+            if (note != null && current != null) { msgs.add(new Store.Msg("user", note)); store.saveMessages(current.id, msgs); messageList.addView(userRow(note)); ask(current, msgs); pendingAttach = null; return; }
+        }
+        toast("Attached " + (name == null ? "a file" : name) + ". Add a message if you want, then SEND.");
+    }
+
+    private String ingestAttach(Uri uri, String name, String mime, String ownerNote) {
+        ExtrasLogic.Attach a = new ExtrasLogic.Attach(name, mime);
+        try {
+            if ("pdf".equals(a.kind) || "text".equals(a.kind)) {
+                java.io.File tmp = new java.io.File(getCacheDir(), "attach-" + System.currentTimeMillis() + (name == null ? "" : "-" + name.replaceAll("[^A-Za-z0-9._-]", "_")));
+                try (InputStream in = getContentResolver().openInputStream(uri); java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                    if (in == null) throw new Exception("Couldn't open the file.");
+                    byte[] buf = new byte[8192]; int n; while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                byte[] raw = java.nio.file.Files.readAllBytes(tmp.toPath());
+                String extracted = "pdf".equals(a.kind) ? PdfText.extract(raw).describe(name == null ? "file.pdf" : name, raw.length) : new String(raw, "UTF-8");
+                return ExtrasLogic.attachPrompt(a, ownerNote) + "\n\n" + (extracted == null || extracted.trim().isEmpty() ? "(no text layer)" : extracted);
+            }
+            if ("image".equals(a.kind)) {
+                String prompt = "ocr".equals(ownerNote) ? ExtrasLogic.ocrPrompt(name) : ExtrasLogic.attachPrompt(a, ownerNote);
+                return prompt + "\n(The photo is on this tablet as " + name + ".)";
+            }
+            return ExtrasLogic.attachPrompt(a, ownerNote);
+        } catch (Exception e) { toast("Couldn't read that file: " + e.getMessage()); return null; }
+    }
+
+    private void pickContact() {
+        try { startActivityForResult(new Intent(Intent.ACTION_PICK, android.provider.ContactsContract.Contacts.CONTENT_URI), REQ_CONTACT); }
+        catch (Exception e) { toast("No contacts app found"); }
+    }
+
+    private void gotContact(Uri uri) {
+        String name = "", phone = "", email = "";
+        try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int ni = c.getColumnIndex(android.provider.ContactsContract.Contacts.DISPLAY_NAME);
+                if (ni >= 0) name = c.getString(ni);
+                String id = c.getString(c.getColumnIndex(android.provider.ContactsContract.Contacts._ID));
+                try (android.database.Cursor p = getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI, null,
+                        android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID + "=?", new String[]{id}, null)) {
+                    if (p != null && p.moveToFirst()) phone = p.getString(p.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER));
+                }
+                try (android.database.Cursor e = getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Email.CONTENT_URI, null,
+                        android.provider.ContactsContract.CommonDataKinds.Email.CONTACT_ID + "=?", new String[]{id}, null)) {
+                    if (e != null && e.moveToFirst()) email = e.getString(e.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Email.ADDRESS));
+                }
+            }
+        } catch (Exception ignored) {}
+        String line = (name.isEmpty() ? "A contact" : name) + (phone.isEmpty() ? "" : "\n" + phone) + (email.isEmpty() ? "" : "\n" + email);
+        input.setText((input.getText().length() == 0 ? "" : input.getText() + "\n") + line);
+        toast("Contact added to the message box. Nothing was sent.");
+    }
+
+    private void extraWeather(String place) {
+        final String q = place == null ? "" : place.trim();
+        if (q.isEmpty()) {
+            LinearLayout box = dialogBox();
+            final EditText f = field(box, "Place", "", false);
+            showThemed(themedDialog("Weather").setView(wrap(box)).setPositiveButton("Look up", (x, y) -> extraWeather(f.getText().toString())).setNeutralButton("Use this place", (x, y) -> extraHere()).setNegativeButton("Cancel", null));
+            return;
+        }
+        toast("Looking up weather for " + q + "\u2026");
+        bg.execute(() -> {
+            String out = "Couldn't reach the weather service.";
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(ExtrasLogic.weatherUrl(q)).openConnection();
+                c.setConnectTimeout(15000); c.setReadTimeout(15000);
+                c.setRequestProperty("User-Agent", "SourceBots");
+                out = GitHub.read(c.getInputStream());
+                c.disconnect();
+            } catch (Exception e) { out = "Weather failed: " + e.getMessage(); }
+            final String r = out;
+            ui.post(() -> addSystem(r, null));
+        });
+    }
+
+    private void extraHere() {
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOC);
+            return;
+        }
+        try {
+            android.location.LocationManager lm = (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+            android.location.Location loc = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
+            if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
+            if (loc == null) { toast("No location yet. Name a place instead."); return; }
+            String place = loc.getLatitude() + "," + loc.getLongitude();
+            extraWeather(place);
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ExtrasLogic.geoUri(place)))); } catch (Exception ignored) {}
+        } catch (SecurityException e) { toast("Location stays off until you allow it."); }
+    }
+
+    private void extraClipboard() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        CharSequence t = null;
+        try { if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) t = cm.getPrimaryClip().getItemAt(0).coerceToText(this); } catch (Exception ignored) {}
+        String s = t == null ? "" : t.toString();
+        if (!ExtrasLogic.clipboardSafe(s)) { toast(ExtrasLogic.clipboardPrompt(s)); return; }
+        String prompt = ExtrasLogic.clipboardPrompt(s);
+        if (current == null) { input.setText(prompt); return; }
+        msgs.add(new Store.Msg("user", prompt));
+        store.saveMessages(current.id, msgs);
+        if (messageList != null) messageList.addView(userRow(prompt));
+        ask(current, msgs);
+    }
+
+    private void extraPrint(String which) {
+        try {
+            if (which != null && which.toLowerCase(Locale.US).contains("invoice")) {
+                JSONObject last = null;
+                for (JSONObject o : Biz.list(biz.invoices)) last = o;
+                if (last == null) { toast("No invoice saved yet."); return; }
+                PrintOut.pdf(this, Uri.parse(last.optString("uri")), ExtrasLogic.printLabel("invoice", "INV-" + last.optInt("order")));
+                return;
+            }
+            PrintOut.text(this, current == null ? "SourceBots" : current.name, msgs == null || msgs.isEmpty() ? FeatureList.notYetSummary() : msgs.get(msgs.size() - 1).text);
+        } catch (Exception e) { toast("Couldn't print: " + e.getMessage()); }
+    }
+
+    private void extraPicture(String kind, String prompt) {
+        ConnSpec hit = null;
+        for (ConnSpec c : conns.list) {
+            String blob = (c.name + " " + c.kind + " " + c.label).toLowerCase(Locale.US);
+            if (blob.contains(kind) || ("picture".equals(kind) && blob.contains("image"))) { hit = c; break; }
+        }
+        if (hit == null) { toast("Add a " + kind + " connection first (Settings \u2192 Connections). " + ("picture".equals(kind) ? ExtrasLogic.pictureCard(prompt) : ExtrasLogic.videoCard(prompt))); return; }
+        String[] f = new String[]{"DO", hit.name, "text=" + prompt};
+        startConnAction(f, "act:extra:" + kind, goldButton("go"));
+    }
+
+    private java.io.File researchFile() { return new java.io.File(getFilesDir(), "research.json"); }
+
+    private void addResearch(String note, String source) {
+        String line = ExtrasLogic.researchLine(note, source);
+        if (line.isEmpty()) return;
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(researchFile().exists() ? new String(java.nio.file.Files.readAllBytes(researchFile().toPath()), "UTF-8") : "[]");
+            a.put(new JSONObject().put("note", note).put("source", source).put("t", System.currentTimeMillis()));
+            java.nio.file.Files.write(researchFile().toPath(), a.toString().getBytes("UTF-8"));
+        } catch (Exception ignored) {}
+    }
+
+    private void showResearch() {
+        LinearLayout box = dialogBox();
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(researchFile().exists() ? new String(java.nio.file.Files.readAllBytes(researchFile().toPath()), "UTF-8") : "[]");
+            if (a.length() == 0) box.addView(dialogText("No research notes yet. A bot can save one with ACTION: RESEARCH | note | source."));
+            else for (int i = a.length() - 1; i >= 0 && i >= a.length() - 40; i--) {
+                JSONObject o = a.getJSONObject(i);
+                box.addView(dialogTextSmall(ExtrasLogic.researchLine(o.optString("note"), o.optString("source"))));
+            }
+        } catch (Exception e) { box.addView(dialogText("Couldn't read notes.")); }
+        final EditText n = field(box, "New note", "", false);
+        final EditText s = field(box, "Source (optional)", "", false);
+        showThemed(themedDialog("Research notes").setView(wrap(box)).setPositiveButton("Save", (x, y) -> { addResearch(n.getText().toString(), s.getText().toString()); toast("Saved"); }).setNegativeButton("Close", null));
+    }
+
+    private void notifyTask(Store.Task t) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            nm.createNotificationChannel(new android.app.NotificationChannel("tasks", "Tasks", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            Store.Bot b = store.bot(t.botId);
+            Intent open = new Intent(this, MainActivity.class).putExtra("open", "task").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, t.id.hashCode(), open, android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+            android.app.Notification n = new android.app.Notification.Builder(this, "tasks").setSmallIcon(R.drawable.ic_tasks)
+                    .setContentTitle(ExtrasLogic.TASK_NOTIFY_TITLE).setContentText(ExtrasLogic.taskNotifyBody(t.title, b == null ? "" : b.name, t.status))
+                    .setContentIntent(pi).setAutoCancel(true).build();
+            nm.notify(t.id.hashCode(), n);
+        } catch (Exception ignored) {}
+        refreshWidget();
+    }
+
+    private void showNoticeSettings() {
+        LinearLayout box = dialogBox();
+        box.addView(dialogText("Other apps' notifications are read only if you turn the listener on in Android Settings. One-time codes, password managers, and banking, payment or wallet apps stay refused."));
+        box.addView(dialogTextSmall(NoticeListener.forBrain()));
+        addBtn(box, "Open Android notification access", v -> { try { startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception e) { toast("Open Android Settings \u2192 Notifications \u2192 Device & app notifications."); } });
+        showThemed(themedDialog("Notifications from other apps").setView(wrap(box)).setPositiveButton("Close", null));
+    }
+
+    private void requestAssistantRole() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.app.role.RoleManager rm = getSystemService(android.app.role.RoleManager.class);
+                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)) {
+                    startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_ASSISTANT), 8803);
+                    return;
+                }
+            }
+        } catch (Exception ignored) {}
+        toast("Open Android Settings \u2192 Apps \u2192 Default apps \u2192 Digital assistant and pick SourceBots. This is not a wake word from sleep.");
+    }
+
+    private void refreshWidget() {
+        try {
+            android.appwidget.AppWidgetManager mgr = android.appwidget.AppWidgetManager.getInstance(this);
+            android.content.ComponentName cn = new android.content.ComponentName(this, SourceBotsWidget.class);
+            int[] ids = mgr.getAppWidgetIds(cn);
+            if (ids.length > 0) new SourceBotsWidget().onUpdate(this, mgr, ids);
+        } catch (Exception ignored) {}
+    }
+
+    private void pinShortcuts() {
+        try {
+            android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+            if (sm == null) return;
+            java.util.ArrayList<android.content.pm.ShortcutInfo> list = new java.util.ArrayList<>();
+            Intent open = new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN);
+            list.add(new android.content.pm.ShortcutInfo.Builder(this, "open").setShortLabel("SourceBots").setLongLabel("Open SourceBots").setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher)).setIntent(open).build());
+            if (!store.bots.isEmpty()) {
+                Store.Bot b = current != null ? current : store.bots.get(0);
+                Intent chat = new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("schedBot", b.id);
+                list.add(new android.content.pm.ShortcutInfo.Builder(this, "bot").setShortLabel(b.name).setLongLabel("Chat with " + b.name).setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher)).setIntent(chat).build());
+            }
+            sm.setDynamicShortcuts(list);
+        } catch (Exception ignored) {}
+    }
+
     void lockNow() {
         closeDialogs();
         LockSession.manualLock();

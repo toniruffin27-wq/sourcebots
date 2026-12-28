@@ -74,13 +74,24 @@ final class Actions {
             case "KNOWLEDGE": return "GSAI and Sevz notes";
             case "HANDS": return "Use the tablet (Hands)";
             case "HANDOVER": return "Hand over a saved login or card";
+            case "DIAL": return "Place a call";
+            case "CONTACT": return "Look up a contact";
+            case "MAP": return "Open a map";
+            case "WEATHER": return "Weather";
+            case "TRANSLATE": return "Translate";
+            case "CLIPBOARD": return "Clipboard";
+            case "PHOTO": return "Photo";
+            case "PRINT": return "Print";
+            case "RESEARCH": return "Research note";
+            case "PICTURE": return "Make a picture";
+            case "VIDEO": return "Make a video";
             default: return null;
         }
     }
 
     /** v0.6 tool actions: they open a SourceBots screen that has its own confirm. */
     static boolean isTool(String t) {
-        switch (t) { case "APP_CHANGE": case "APP_CREATE": case "APP_BUILD": case "APP_INSTALL": case "APP_REVERT": case "PLAY_UPLOAD": case "TERMUX": case "DRIVE": case "GMAIL": case "CLIP": case "KNOWLEDGE": case "HANDS": case "HANDOVER": return true; default: return false; }
+        switch (t) { case "APP_CHANGE": case "APP_CREATE": case "APP_BUILD": case "APP_INSTALL": case "APP_REVERT": case "PLAY_UPLOAD": case "TERMUX": case "DRIVE": case "GMAIL": case "CLIP": case "KNOWLEDGE": case "HANDS": case "HANDOVER": case "PHOTO": case "CONTACT": case "PRINT": return true; default: return false; }
     }
 
     static double num(String s) {
