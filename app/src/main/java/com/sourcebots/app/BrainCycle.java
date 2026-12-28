@@ -22,8 +22,8 @@ final class BrainCycle {
         switch (mode) {
             case "tablet": return "Sev on the tablet only (free, unlimited, private).";
             case "sevz": return "Sevz core bridge (Sev's own memory).";
-            case "paid": return "Paid models allowed (they cost money on your OpenRouter account).";
-            default: return "Free online models, with the tablet as fallback.";
+            case "paid": return "Paid models allowed (they cost money through Source Cloud or your own key).";
+            default: return "Free online models (Source Cloud first), with the tablet as fallback.";
         }
     }
 }

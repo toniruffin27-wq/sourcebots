@@ -77,7 +77,7 @@ final class Brain {
     // v0.6 brain modes. free = OpenRouter :free models with the tablet as backup (default); tablet = Sev llama-server only;
     // paid = any allowed model, only after Kate confirms it costs money; sevz = Sev core bridge (ws 8080, older option).
     static final String[] MODES = {"free", "tablet", "paid", "sevz"};
-    static final String[] MODE_LABELS = {"Free online (OpenRouter :free) with tablet fallback", "Tablet only (Sev, unlimited)", "Paid models allowed (costs money)", "Sevz core bridge (Sev's own memory, ws 8080)"};
+    static final String[] MODE_LABELS = {"Free online (Source Cloud, then free models) with tablet fallback", "Tablet only (Sev, unlimited)", "Paid models allowed (costs money)", "Sevz core bridge (Sev's own memory, ws 8080)"};
     static String mode(SharedPreferences p) {
         String m = p.getString("brainMode", null);
         if (m != null) return m;

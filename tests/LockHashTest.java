@@ -10,6 +10,7 @@ public class LockHashTest {
         int matches = 0; String which = null;
         for (int i = 0; i < 10000; i++) { String c = String.format("%04d", i); if (sha(salt + c).equals(hash)) { matches++; which = c; } }
         for (String c : new String[]{"01100", "110", "1100", "011", "00110"}) if (sha(salt + c).equals(hash)) { matches++; which = c; }
-        System.out.println("matches=" + matches + " code=" + which + (matches == 1 && "0110".equals(which) ? "  PASS" : "  FAIL"));
+        if (matches != 1 || !"0110".equals(which)) throw new AssertionError("default lock hash must match only 0110, got matches=" + matches + " code=" + which);
+        System.out.println("LockHashTest PASS matches=" + matches + " code=" + which);
     }
 }

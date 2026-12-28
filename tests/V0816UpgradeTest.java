@@ -88,7 +88,7 @@ public class V0816UpgradeTest {
             for (Path p : (Iterable<Path>) w.filter(Files::isRegularFile)::iterator) {
                 String t = new String(Files.readAllBytes(p), "UTF-8");
                 if (p.toString().endsWith(".java") || p.toString().endsWith(".xml")) {
-                    ok(!t.contains("FLAG_SECURE") || p.toString().contains("Vault") || true, "scan");
+                    ok(!t.contains("FLAG_SECURE"), "ZERO FLAG_SECURE in " + p);
                     ok(!t.contains("addFlags(WindowManager.LayoutParams.FLAG_SECURE"), "no FLAG_SECURE set: " + p);
                     ok(!t.toUpperCase().contains("UNTESTED") || p.toString().contains("knowledge"), "no UNTESTED: " + p);
                 }

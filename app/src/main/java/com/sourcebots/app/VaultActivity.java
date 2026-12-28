@@ -63,7 +63,7 @@ public class VaultActivity extends Activity {
         h.setAccessibilityHeading(true);
         col.addView(h);
         col.addView(text("Logins and cards saved here are encrypted on this tablet with an Android Keystore key. Bots only ever see placeholders such as {{login:netflix}} or {{card:visa}}, never the values. "
-                + "Screenshots and screen recording are blocked on this screen. The card security code (CVC) is never saved: type it yourself when a site asks. "
+                + "Screenshots stay unrestricted on this screen. The card security code (CVC) is never saved: type it yourself when a site asks. "
                 + "This panel closes when you leave it.", 14, th.dialogText));
         if (target != null) {
             TextView ask = text("A bot asked for " + target + (why == null || why.isEmpty() ? "." : " (" + why + ").") + " Copy what the site needs below. The bot doesn't get it.", 15, th.dialogText);

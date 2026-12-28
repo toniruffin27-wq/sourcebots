@@ -1,13 +1,13 @@
 plugins { id 'com.android.application' }
 android {
     namespace 'com.sourcebots.app'
-    compileSdk 34
+    compileSdk 35
     defaultConfig {
         applicationId 'com.sourcebots.app'
         minSdk 29
-        targetSdk 34
-        versionCode 36
-        versionName '0.8.16'
+        targetSdk 35
+        versionCode 37
+        versionName '0.8.17'
         buildConfigField 'boolean', 'TEST_HOOKS', project.hasProperty('testHooks') ? 'true' : 'false'
     }
     signingConfigs {
@@ -23,6 +23,6 @@ android {
     }
     buildFeatures { buildConfig true }
     buildTypes { release { minifyEnabled false; signingConfig signingConfigs.sb } }
-    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     lint { abortOnError false; checkReleaseBuilds false }
 }
