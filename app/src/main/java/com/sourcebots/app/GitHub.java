@@ -77,8 +77,12 @@ final class GitHub {
         ok(r, "read " + repo); return true;
     }
 
-    static String headSha(SharedPreferences p, String repo) throws Exception {
-        return ok(call(p, "GET", "/repos/" + repo + "/git/ref/heads/main", null), "read main").getJSONObject("object").getString("sha");
+    static String headSha(SharedPreferences p, String repo) throws Exception { return headSha(p, repo, "main"); }
+
+    static String headSha(SharedPreferences p, String repo, String branch) throws Exception {
+        if (!GitHubBranchPolicy.validBranchName(branch)) throw new Exception("That branch name isn't valid.");
+        return ok(call(p, "GET", "/repos/" + repo + "/git/ref/heads/" + enc(branch), null), "read " + branch)
+                .getJSONObject("object").getString("sha");
     }
 
     static final class Entry { String path; long size; }
@@ -108,8 +112,9 @@ final class GitHub {
         return new String(Base64.decode(b64, Base64.DEFAULT), StandardCharsets.UTF_8);
     }
 
-    /** One commit on main with all changes (path -> new text; value null = remove the file). Returns the new commit sha. */
-    static String commit(SharedPreferences p, String repo, String parentSha, Map<String, String> files, String message) throws Exception {
+    static final class Change { String branch, sha, prUrl; int prNumber; String warning; }
+
+    private static String createCommit(SharedPreferences p, String repo, String parentSha, Map<String, String> files, String message) throws Exception {
         JSONObject parent = ok(call(p, "GET", "/repos/" + repo + "/git/commits/" + parentSha, null), "read the last commit");
         String baseTree = parent.getJSONObject("tree").getString("sha");
         JSONArray entries = new JSONArray();
@@ -124,9 +129,47 @@ final class GitHub {
             entries.put(e);
         }
         String tree = ok(call(p, "POST", "/repos/" + repo + "/git/trees", new JSONObject().put("base_tree", baseTree).put("tree", entries)), "build the change").getString("sha");
-        String sha = ok(call(p, "POST", "/repos/" + repo + "/git/commits", new JSONObject().put("message", message).put("tree", tree)
+        return ok(call(p, "POST", "/repos/" + repo + "/git/commits", new JSONObject().put("message", message).put("tree", tree)
                 .put("parents", new JSONArray().put(parentSha))), "commit").getString("sha");
-        ok(call(p, "PATCH", "/repos/" + repo + "/git/refs/heads/main", new JSONObject().put("sha", sha).put("force", false)), "update main");
+    }
+
+    /**
+     * v0.9.0: commit changes on a bots/<task-id> work branch and open a pull request. Never touches main.
+     * Returns the new branch, commit sha, PR info and any non-fatal PR warning.
+     */
+    static Change commitWork(SharedPreferences p, String repo, String baseBranch, String parentSha,
+                             Map<String, String> files, String message, String taskId,
+                             String prTitle, String prBody) throws Exception {
+        String base = baseBranch == null || baseBranch.trim().isEmpty() ? "main" : baseBranch.trim();
+        if (!GitHubBranchPolicy.validBranchName(base)) throw new Exception("The base branch name isn't valid.");
+        String branch = GitHubBranchPolicy.workBranch(taskId);
+        String sha = createCommit(p, repo, parentSha, files, message);
+        Resp ref = call(p, "POST", "/repos/" + repo + "/git/refs", new JSONObject().put("ref", "refs/heads/" + branch).put("sha", sha));
+        if (ref.code != 201) throw new Exception("GitHub couldn't create work branch " + branch + ": " + msg(ref.body));
+        Change out = new Change(); out.branch = branch; out.sha = sha;
+        try {
+            String title = prTitle == null || prTitle.trim().isEmpty() ? message.split("\\n")[0] : prTitle.trim();
+            JSONObject pr = ok(call(p, "POST", "/repos/" + repo + "/pulls", GitHubBranchPolicy.prRequest(branch, base, title, prBody == null ? message : prBody)), "open the pull request");
+            out.prUrl = pr.optString("html_url", ""); out.prNumber = pr.optInt("number", 0);
+        } catch (Exception e) {
+            out.warning = "Work branch " + branch + " was created, but the pull request failed: " + e.getMessage();
+        }
+        return out;
+    }
+
+    /** Safe default: every ordinary change goes to a work branch and a pull request, never directly to main. */
+    static String commit(SharedPreferences p, String repo, String parentSha, Map<String, String> files, String message) throws Exception {
+        return commitWork(p, repo, "main", parentSha, files, message, null, null, null).sha;
+    }
+
+    /** Direct main update. Only call after an explicit target and a fresh operator confirmation. */
+    static String commitMainExplicit(SharedPreferences p, String repo, String parentSha, Map<String, String> files, String message,
+                                     String targetBranch, boolean explicitTarget, boolean confirmed) throws Exception {
+        if (!GitHubBranchPolicy.isMain(targetBranch)) throw new Exception("Direct commit helper is only for main. Use commitWork for work branches.");
+        String why = GitHubBranchPolicy.requireMainConfirmation(targetBranch, explicitTarget, confirmed);
+        if (why != null) throw new Exception(why);
+        String sha = createCommit(p, repo, parentSha, files, message);
+        ok(call(p, "PATCH", "/repos/" + repo + "/git/refs/heads/" + targetBranch, new JSONObject().put("sha", sha).put("force", false)), "update " + targetBranch);
         return sha;
     }
 
@@ -147,8 +190,8 @@ final class GitHub {
     }
 
     // ----- Actions -----
-    static final class Run { long id, number; String status, conclusion, url, sha; }
-    private static Run run(JSONObject o) throws Exception { Run r = new Run(); r.id = o.getLong("id"); r.number = o.optLong("run_number"); r.status = o.optString("status"); r.conclusion = o.optString("conclusion", ""); r.url = o.optString("html_url"); r.sha = o.optString("head_sha"); return r; }
+    static final class Run { long id, number; String status, conclusion, url, sha, branch; }
+    private static Run run(JSONObject o) throws Exception { Run r = new Run(); r.id = o.getLong("id"); r.number = o.optLong("run_number"); r.status = o.optString("status"); r.conclusion = o.optString("conclusion", ""); r.url = o.optString("html_url"); r.sha = o.optString("head_sha"); r.branch = o.optString("head_branch", ""); return r; }
 
     static Run runFor(SharedPreferences p, String repo, String sha, String workflow) throws Exception {
         JSONObject o = ok(call(p, "GET", "/repos/" + repo + "/actions/workflows/" + workflow + "/runs?head_sha=" + sha + "&per_page=5", null), "read builds");
@@ -163,7 +206,13 @@ final class GitHub {
     static Run getRun(SharedPreferences p, String repo, long id) throws Exception { return run(ok(call(p, "GET", "/repos/" + repo + "/actions/runs/" + id, null), "read the build")); }
 
     static void dispatch(SharedPreferences p, String repo, String workflow, JSONObject inputs) throws Exception {
-        JSONObject b = new JSONObject().put("ref", "main"); if (inputs != null) b.put("inputs", inputs);
+        dispatch(p, repo, workflow, inputs, "main");
+    }
+
+    static void dispatch(SharedPreferences p, String repo, String workflow, JSONObject inputs, String branch) throws Exception {
+        String ref = branch == null || branch.trim().isEmpty() ? "main" : branch.trim();
+        if (!GitHubBranchPolicy.validBranchName(ref)) throw new Exception("The branch to build isn't valid.");
+        JSONObject b = new JSONObject().put("ref", ref); if (inputs != null) b.put("inputs", inputs);
         Resp r = call(p, "POST", "/repos/" + repo + "/actions/workflows/" + workflow + "/dispatches", b);
         if (r.code != 204) ok(r, "start a build");
     }

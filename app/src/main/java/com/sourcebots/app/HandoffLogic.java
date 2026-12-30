@@ -15,6 +15,8 @@ final class HandoffLogic {
 
     static final String ACTION = "com.sourcebots.action.SEND_TO_BOT";
     static final String X_BOT = "bot_name", X_TEXT = "text", X_SOURCE = "source", X_START = "start";
+    /** v0.9.0: validated IdeaBrief from Great Source AI, carried in memory with the hand-off. */
+    static final String X_BRIEF = "idea_brief";
     static final String SOURCE_GS = "great_source", SOURCE_SEVZ = "sevz";
     static final String SEVZ_PKG = "com.sourceai.sevz";
     static final String GS_PKG = "com.unfiltered.chat";

@@ -43,20 +43,26 @@ public class PayLogicTest {
         r.day = 31; ok(PayLogic.validate(r) != null, "monthly day 1..28"); r.day = 1;
         eq(PayLogic.hostOf("https://Pay.Example.com/v1/charge?x={{amount}}"), "https://pay.example.com", "host");
         r.host = "https://pay.example.com";
-        // v0.8.2: payments permitted with no blocks
-        eq(PayLogic.check(r, "Gym", "buy", r.host, 3000, false), null, "v0.8.2: unconfirmed rule is not blocked");
-        ok(PayLogic.notes(r, "Gym", "buy", r.host).contains("not PIN-confirmed"), "unconfirmed is only noted");
+        // v0.9.0: every payment needs a fresh confirmation of amount, merchant, and source
+        ok(PayLogic.check(r, "Gym", "buy", r.host, 3000, false).contains("fresh") || PayLogic.check(r, "Gym", "buy", r.host, 3000, false).contains("Confirm"), "scheduled run stops for fresh confirmation");
+        ok(PayLogic.freshConfirmationText(r, "Gym", r.host).contains("$30.00")
+                && PayLogic.freshConfirmationText(r, "Gym", r.host).contains("Gym")
+                && PayLogic.freshConfirmationText(r, "Gym", r.host).contains(r.host), "confirmation names amount, merchant, source");
+        ok(PayLogic.notes(r, "Gym", "buy", r.host).contains("not PIN-confirmed"), "unconfirmed is still noted");
         r.confirmed = true;
-        eq(PayLogic.check(r, "Gym", "buy", r.host, 3000, false), null, "confirmed rule runs");
+        ok(PayLogic.check(r, "Gym", "buy", r.host, 3000, false) != null, "approved rule still cannot auto-pay");
         eq(PayLogic.notes(r, "Gym", "buy", r.host), "", "nothing to note");
-        eq(PayLogic.check(r, "gym", "buy", r.host, 3500, false), null, "at the cap is fine");
-        eq(PayLogic.check(r, "Shop", "buy", r.host, 3000, false), null, "v0.8.2: other merchant not blocked");
-        eq(PayLogic.check(r, "Gym", "buy", "https://other.example", 3000, false), null, "v0.8.2: changed address not blocked");
+        eq(PayLogic.check(r, "Gym", "buy", r.host, 3000, true), null, "fresh PIN confirmation allows the run");
+        eq(PayLogic.check(r, "gym", "buy", r.host, 3500, true), null, "case-insensitive merchant and at cap is fine");
+        ok(PayLogic.check(r, "Shop", "buy", r.host, 3000, true).contains("merchant"), "wrong merchant refused even with tap");
+        ok(PayLogic.check(r, "Gym", "buy", "https://other.example", 3000, true).contains("address"), "changed source refused even with tap");
         ok(PayLogic.notes(r, "Gym", "buy", "https://other.example").contains("address changed"), "changed address noted");
-        eq(PayLogic.check(r, "Gym", "other", r.host, 3000, false), null, "v0.8.2: non-Buy connection not blocked");
-        r.status = PayLogic.WAITING; eq(PayLogic.check(r, "Gym", "buy", r.host, 3000, false), null, "v0.8.2: waiting rule runs by itself");
+        ok(PayLogic.check(r, "Gym", "other", r.host, 3000, true).contains("Buy"), "non-Buy connection refused");
+        r.status = PayLogic.WAITING; ok(PayLogic.check(r, "Gym", "buy", r.host, 3000, false) != null, "waiting rule still waits without a fresh tap");
         eq(PayLogic.check(r, "Gym", "buy", r.host, 3000, true), null, "her tap can run a waiting rule");
-        r.status = PayLogic.PAUSED; ok(PayLogic.check(r, "Gym", "buy", r.host, 3000, false).contains("paused"), "a rule she paused herself stays paused"); r.status = PayLogic.ACTIVE;
+        r.status = PayLogic.PAUSED; ok(PayLogic.check(r, "Gym", "buy", r.host, 3000, false).contains("paused"), "a rule she paused herself stays paused");
+        ok(PayLogic.check(r, "Gym", "buy", r.host, 3000, true).contains("paused"), "paused stays paused even with a tap"); r.status = PayLogic.ACTIVE;
+        ok(PayLogic.check(r, "Gym", "buy", r.host, 4000, true).contains("cap"), "over-cap run refused");
         ok(PayLogic.check(r, "Gym", "buy", r.host, 0, false) != null, "zero is not an amount");
         ok(PayLogic.check(null, "Gym", "buy", r.host, 1, false) != null, "no rule, no payment");
         // verification detection

@@ -114,8 +114,8 @@ final class BuildUi {
         steps(box, "gh", new String[][]{
                 {"Open GitHub \u2192 Settings \u2192 Developer settings \u2192 Fine-grained tokens \u2192 Generate new token (signed in as " + BuildLogic.OWNER + ").", "https://github.com/settings/personal-access-tokens/new"},
                 {"Token name: SourceBots. Expiration: your choice (90 days is a good balance; you'll paste a new one when it runs out). Resource owner: " + BuildLogic.OWNER + ".", null},
-                {"Repository access: All repositories (needed so SourceBots can create and build new apps). If you never want new apps, 'Only select repositories' with great-source-ai, sevz, sourcebots and sourcebots-app-template also works.", null},
-                {"Repository permissions: Contents \u2192 Read and write; Actions \u2192 Read and write; Workflows \u2192 Read and write; Secrets \u2192 Read and write; Administration \u2192 Read and write (only for Create a new app); Metadata \u2192 Read-only (set automatically). Nothing under Account permissions.", null},
+                {"Repository access: select only Source-Hub, great-source-ai, source-reader-ai, sourcebots and source-music for the five-app ecosystem. Administration and Secrets are only needed if you also create brand-new repos from the template.", null},
+                {"Repository permissions: Contents \u2192 Read and write; Issues \u2192 Read and write; Pull requests \u2192 Read and write; Actions \u2192 Read and write; Workflows \u2192 Read and write (only if dispatching workflows); Metadata \u2192 Read-only (set automatically). Nothing under Account permissions. Existing tokens need Issues and Pull requests added.", null},
                 {"Tap Generate token, copy it (it starts with github_pat_), paste it above and tap Save, then Test GitHub access.", null},
         });
 
@@ -372,7 +372,7 @@ final class BuildUi {
             box.addView(a.dialogTextSmall("\u2022 " + e.getKey() + "  (+" + c[0] + " \u2212" + c[1] + ")"));
             all.append(d).append('\n');
         }
-        box.addView(a.dialogTextSmall("Then SourceBots raises the version number, commits to main and GitHub builds it."));
+        box.addView(a.dialogTextSmall("Then SourceBots raises the version number, commits to a work branch named bots/<task-id>, opens a pull request, and asks GitHub to build that branch. Nothing is committed directly to main."));
         a.section(box, "Exact changes");
         box.addView(diffView(all.length() > 80_000 ? all.substring(0, 80_000) + "\n\u2026 (cut for display)" : all.toString()));
         final int fa = add, fd = del;
@@ -404,9 +404,14 @@ final class BuildUi {
                 String bumped = BuildLogic.bump(gradle, inst == null ? 0 : inst.vc);
                 all.put("app/build.gradle", bumped);
                 String msg = "SourceBots change: " + oneLine(request, 70) + "\n\n" + oneLine(request, 2000) + "\n\n(+" + add + " -" + del + ", confirmed by Kate in SourceBots)";
-                String sha = GitHub.commit(prefs, r.repo, head, all, msg);
-                a.conns.log("GITHUB", null, "commit " + r.repo, sha.substring(0, 7) + " " + oneLine(request, 60), true);
-                a.ui.post(() -> { a.closeDialogs(); watch(r, sha, BuildLogic.versionName(bumped)); });
+                String taskId = "change-" + Long.toString(System.currentTimeMillis(), 36);
+                GitHub.Change change = GitHub.commitWork(prefs, r.repo, "main", head, all, msg, taskId,
+                        "SourceBots change: " + oneLine(request, 70), msg);
+                a.conns.log("GITHUB", null, "branch " + r.repo, change.branch + " " + change.sha.substring(0, 7), true);
+                if (change.warning != null) a.conns.log("GITHUB", null, "pull request " + r.repo, change.warning, false);
+                else if (change.prNumber > 0) a.conns.log("GITHUB", null, "pull request " + r.repo, "#" + change.prNumber + " " + change.prUrl, true);
+                GitHub.dispatch(prefs, r.repo, GitHub.WORKFLOW, null, change.branch);
+                a.ui.post(() -> { a.closeDialogs(); watch(r, change.sha, BuildLogic.versionName(bumped)); });
             } catch (Exception e) { a.ui.post(() -> { a.closeDialogs(); a.notDone(MainActivity.errText(e)); }); }
         });
     }
@@ -430,6 +435,8 @@ final class BuildUi {
                     if (run == null) Thread.sleep(4000);
                 }
                 if (run == null) { if (!stop[0]) say(st, "GitHub hasn't started a build yet. Check again from Change or create apps \u2192 Newest build."); return; }
+                final int noteId = ("build-" + r.repo).hashCode();
+                EcoNotify.status(a, noteId, "Build started: " + r.label, "Workflow " + run.number + " is running on " + (run.branch == null || run.branch.isEmpty() ? r.repo : run.branch) + ".");
                 long started = System.currentTimeMillis();
                 while (!stop[0] && !"completed".equals(run.status) && System.currentTimeMillis() - started < 60 * 60_000L) {
                     final String words = BuildLogic.runWords(run.status, run.conclusion) + "  (run " + run.number + ", " + (System.currentTimeMillis() - started) / 60000 + " min)";
@@ -441,10 +448,17 @@ final class BuildUi {
                 if (stop[0]) return;
                 final String pr = GitHub.progress(prefs, r.repo, run.id, !"success".equals(run.conclusion));
                 final GitHub.Run fin = run;
+                final long elapsedMs = Math.max(0, System.currentTimeMillis() - started);
+                if ("success".equals(run.conclusion)) {
+                    EcoNotify.status(a, noteId, "Build finished: " + r.label, "Build #" + run.number + " passed in " + Math.max(1, (elapsedMs + 500) / 1000) + " s.");
+                } else {
+                    EcoNotify.issue(a, noteId, "Build failed: " + r.label, "Build #" + run.number + " finished with " + run.conclusion + " after " + Math.max(1, (elapsedMs + 500) / 1000) + " s. Self-Healing CI will try to diagnose it.");
+                }
                 a.ui.post(() -> { st.setText(BuildLogic.runWords(fin.status, fin.conclusion)); steps.setText(pr); });
                 if (!"success".equals(run.conclusion)) {
                     a.conns.log("GITHUB", null, "build " + r.repo, "failed run " + run.number + " -> starting Self-Healing CI", false);
                     SelfHealingCi.Diagnosis diag = SelfHealingCi.diagnose(pr, 1);
+                    a.issueError("BUILD_FAILED", "Build #" + run.number + " failed for " + r.repo + ": " + diag.summary(), "build watch");
                     try { EcosystemBus.broadcast(a, EcosystemBusLogic.EVT_CI_STATUS, new JSONObject().put("repo", r.repo).put("run", run.number).put("status", "healing").put("diagnosis", diag.summary())); } catch (Exception ignored) {}
                     boolean healed = false;
                     String curSha = run.sha;
@@ -452,7 +466,7 @@ final class BuildUi {
                         final int ht = healTry;
                         say(st, "Self-Healing CI (" + ht + "/" + SelfHealingCi.DEFAULT_MAX_ATTEMPTS + "): " + diag.rootCause);
                         try {
-                            String headSha = GitHub.headSha(prefs, r.repo);
+                            String headSha = curSha;
                             Map<String, String> repoFiles = new LinkedHashMap<>();
                             for (String wf : new String[]{".github/workflows/build.yml", ".github/workflows/ci.yml"}) {
                                 String content = GitHub.file(prefs, r.repo, wf, headSha);
@@ -485,8 +499,14 @@ final class BuildUi {
                                 Installer.Info instNow = Installer.installed(a.getPackageManager(), r.pkg);
                                 fixes.put("app/build.gradle", BuildLogic.bump(gradle, instNow == null ? 0 : instNow.vc));
                             }
-                            curSha = GitHub.commit(prefs, r.repo, headSha, fixes, "Self-Healing CI fix #" + ht + ": " + oneLine(diag.rootCause, 65));
-                            a.conns.log("GITHUB", null, "self-heal " + r.repo, "attempt " + ht + " " + curSha.substring(0, 7), true);
+                            String healMsg = "Self-Healing CI fix #" + ht + ": " + oneLine(diag.rootCause, 65);
+                            GitHub.Change fix = GitHub.commitWork(prefs, r.repo, "main", headSha, fixes, healMsg,
+                                    "heal-" + run.number + "-" + ht + "-" + Long.toString(System.currentTimeMillis(), 36),
+                                    "Self-Healing CI fix #" + ht, healMsg);
+                            curSha = fix.sha;
+                            a.conns.log("GITHUB", null, "self-heal " + r.repo, "attempt " + ht + " " + curSha.substring(0, 7) + " on " + fix.branch, true);
+                            if (fix.warning != null) a.conns.log("GITHUB", null, "pull request " + r.repo, fix.warning, false);
+                            GitHub.dispatch(prefs, r.repo, GitHub.WORKFLOW, null, fix.branch);
                             GitHub.Run retryRun = null;
                             for (int w = 0; w < 30 && retryRun == null && !stop[0]; w++) {
                                 retryRun = GitHub.runFor(prefs, r.repo, curSha, GitHub.WORKFLOW);
@@ -543,7 +563,7 @@ final class BuildUi {
                     LinearLayout row = (LinearLayout) st.getParent();
                     a.addBtn(row, "Install " + r.label + " " + fi.versionName, v -> install(r, f, fi));
                 });
-            } catch (Exception e) { if (!stop[0]) say(st, MainActivity.errText(e)); }
+            } catch (Exception e) { if (!stop[0]) { say(st, MainActivity.errText(e)); a.issueError("BUILD_WATCH", MainActivity.errText(e), "build watch"); } }
         });
     }
 
@@ -590,9 +610,13 @@ final class BuildUi {
                         final TextView s2 = busy("Revert " + r.label, "Saving\u2026");
                         a.bg.execute(() -> {
                             try {
-                                String sha = GitHub.commit(prefs, r.repo, head, files, "SourceBots revert: " + title.replaceFirst("^SourceBots change: ", "") + "\n\nReverts " + head.substring(0, 7) + " (confirmed by Kate in SourceBots)");
-                                a.conns.log("GITHUB", null, "revert " + r.repo, sha.substring(0, 7), true);
-                                a.ui.post(() -> { a.closeDialogs(); watch(r, sha, vn); });
+                                String revMsg = "SourceBots revert: " + title.replaceFirst("^SourceBots change: ", "") + "\n\nReverts " + head.substring(0, 7) + " (confirmed by Kate in SourceBots)";
+                                GitHub.Change change = GitHub.commitWork(prefs, r.repo, "main", head, files, revMsg,
+                                        "revert-" + Long.toString(System.currentTimeMillis(), 36), "SourceBots revert: " + title.replaceFirst("^SourceBots change: ", ""), revMsg);
+                                a.conns.log("GITHUB", null, "revert " + r.repo, "branch " + change.branch + " " + change.sha.substring(0, 7), true);
+                                if (change.warning != null) a.conns.log("GITHUB", null, "pull request " + r.repo, change.warning, false);
+                                GitHub.dispatch(prefs, r.repo, GitHub.WORKFLOW, null, change.branch);
+                                a.ui.post(() -> { a.closeDialogs(); watch(r, change.sha, vn); });
                             } catch (Exception e) { a.ui.post(() -> { a.closeDialogs(); a.notDone(MainActivity.errText(e)); }); }
                         });
                     });

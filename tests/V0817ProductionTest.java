@@ -7,8 +7,8 @@ public class V0817ProductionTest {
     static void ok(boolean c, String m) { n++; if (!c) throw new AssertionError(m); }
     static String f(String p) throws Exception { return new String(Files.readAllBytes(Paths.get(p)), "UTF-8"); }
     public static void main(String[] x) throws Exception {
-        eq(AppVersion.NAME, "0.8.18", "AppVersion.NAME");
-        eq(AppVersion.CODE, 38, "AppVersion.CODE");
+        eq(AppVersion.NAME, "0.9.0", "AppVersion.NAME");
+        eq(AppVersion.CODE, 39, "AppVersion.CODE");
         eq(FeatureList.VERSION, AppVersion.NAME, "FeatureList tracks AppVersion");
         String gradle = f("app/build.gradle");
         ok(gradle.contains("compileSdk 35") && gradle.contains("targetSdk 35"), "Play-ready SDK 35");
@@ -34,7 +34,7 @@ public class V0817ProductionTest {
         ok(!vault.contains("private static void secure("), "vault has no leftover FLAG_SECURE stub");
         ok(!main.contains("screenshots blocked"), "lock comment matches unrestricted screenshots");
         ok(!main.contains("ask you before buying"), "Hands confirm copy does not contradict FeatureList");
-        ok(main.contains("Buys, pays, posts or deletes only when the task says so, without asking again."), "Hands confirm copy matches FeatureList");
+        ok(main.contains("Payments, purchases, transfers and deletes always need a fresh confirmation naming the amount, merchant and source."), "Hands confirm copy matches FeatureList");
         ok(main.contains("Source Cloud first, then free models, with the tablet as fallback"), "call screen brain copy matches FeatureList");
         String call = f("app/src/main/java/com/sourcebots/app/CallService.java");
         ok(call.contains("Build.VERSION.SDK_INT >= 30"), "call FGS microphone type is API 30+");

@@ -7,8 +7,8 @@ public class V0818ExtrasTest {
     static void ok(boolean c, String m) { n++; if (!c) throw new AssertionError(m); }
     static String f(String p) throws Exception { return new String(Files.readAllBytes(Paths.get(p)), "UTF-8"); }
     public static void main(String[] x) throws Exception {
-        eq(AppVersion.NAME, "0.8.18", "version");
-        eq(FeatureList.VERSION, "0.8.18", "feature list version");
+        eq(AppVersion.NAME, "0.9.0", "version");
+        eq(FeatureList.VERSION, "0.9.0", "feature list version");
         eq(FeatureList.count(FeatureList.DOABLE), 0, "former doable items moved to built");
         ok(FeatureList.count(FeatureList.DECLINED) >= 15, "declined safety list kept");
         ok(FeatureList.headingNote(FeatureList.DECLINED).contains("Enforced in this build"), "declined heading says enforced");

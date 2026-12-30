@@ -120,7 +120,7 @@ public final class SourceSuiteUi {
 
     /**
      * Action pop-up: a small card near the bottom with the action's result and quick buttons. It never blocks:
-     * the action already ran (Buy and Delete still run right away); it dismisses itself after 5 seconds.
+     * the action already ran after its confirmation; it dismisses itself after 5 seconds.
      */
     public static void actionPopup(Activity a, float dens, String message, String[] labels, Runnable[] actions) {
         if (a == null || a.isFinishing()) return;

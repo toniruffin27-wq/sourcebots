@@ -317,15 +317,10 @@ final class Sched {
 
     static void notifyRun(Context app, Job job, Store.Bot bot, String text, boolean failed) {
         try {
-            NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
-            nm.createNotificationChannel(new NotificationChannel(CH, "Bot schedules", NotificationManager.IMPORTANCE_DEFAULT));
             Intent open = new Intent(app, MainActivity.class).putExtra("schedBot", bot.id)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            PendingIntent pi = PendingIntent.getActivity(app, job.id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             String title = (job.name.isEmpty() ? "Scheduled job" : job.name) + " \u00b7 " + bot.name + (failed ? " (problem)" : "");
-            Notification n = new Notification.Builder(app, CH).setSmallIcon(R.drawable.ic_notify).setContentTitle(title)
-                    .setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(pi).setAutoCancel(true).build();
-            nm.notify(job.id.hashCode(), n);
+            EcoNotify.notify(app, failed ? EcoNotify.CH_ISSUES : EcoNotify.CH_STATUS, job.id.hashCode(), title, text, open);
         } catch (SecurityException ignored) {} catch (Exception ignored) {}
     }
 

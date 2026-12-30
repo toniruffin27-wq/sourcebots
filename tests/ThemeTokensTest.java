@@ -11,12 +11,12 @@ public class ThemeTokensTest {
 
     public static void main(String[] x) throws Exception {
         // Version & zero UNTESTED
-        eq(AppVersion.NAME, "0.8.18", "AppVersion.NAME");
-        eq(AppVersion.CODE, 38, "AppVersion.CODE");
+        eq(AppVersion.NAME, "0.9.0", "AppVersion.NAME");
+        eq(AppVersion.CODE, 39, "AppVersion.CODE");
         ok(!AppVersion.LABEL.toUpperCase().contains("UNTESTED") && !AppVersion.HARDWARE.toUpperCase().contains("UNTESTED"), "zero UNTESTED in AppVersion");
         String gradle = f("app/build.gradle");
-        ok(gradle.contains("versionCode 38") && gradle.contains("versionName '0.8.18'"), "build.gradle matches AppVersion 0.8.18 / vc38");
-        ok(f("app/src/main/java/com/sourcebots/app/FeatureList.java").contains("VERSION = \"0.8.18\""), "FeatureList version matches AppVersion");
+        ok(gradle.contains("versionCode 39") && gradle.contains("versionName '0.9.0'"), "build.gradle matches AppVersion 0.9.0 / vc39");
+        ok(f("app/src/main/java/com/sourcebots/app/FeatureList.java").contains("VERSION = \"0.9.0\""), "FeatureList version matches AppVersion");
 
         // Apple-style type & roundness + monospace telemetry font
         eq(SuiteStyle.FONT_TEXT, "sans-serif", "body font");

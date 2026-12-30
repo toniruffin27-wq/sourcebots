@@ -10,6 +10,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,8 +24,10 @@ import java.util.UUID;
  */
 public class BotHandoffActivity extends Activity {
     static final class Pending {
-        final String token, botName, text; final HandoffLogic.Verdict verdict;
-        Pending(String token, String botName, String text, HandoffLogic.Verdict v) { this.token = token; this.botName = botName; this.text = text; this.verdict = v; }
+        final String token, botName, text, ideaBrief; final HandoffLogic.Verdict verdict;
+        Pending(String token, String botName, String text, HandoffLogic.Verdict v, String ideaBrief) {
+            this.token = token; this.botName = botName; this.text = text; this.verdict = v; this.ideaBrief = ideaBrief;
+        }
     }
     static volatile Pending pending;
     static final String X_TOKEN = "sbHandoffToken";
@@ -49,8 +53,19 @@ public class BotHandoffActivity extends Activity {
             boolean trusted = start && callerIsApp(in, HandoffLogic.SOURCE_SEVZ.equals(source) ? HandoffLogic.SEVZ_PKG : HandoffLogic.GS_PKG);   // only checked when start is asked for
             boolean allowed = getSharedPreferences("sourcebots", MODE_PRIVATE).getBoolean(HandoffLogic.PREF_ALLOW, true);
             HandoffLogic.Verdict v = HandoffLogic.decide(trusted, source, start, allowed);
+            // Only a caller Android confirmed and whose certificate matches may supply an IdeaBrief.
+            String brief = null;
+            if (trusted) {
+                String raw = in.getStringExtra(HandoffLogic.X_BRIEF);
+                if (raw != null && raw.length() <= 32768) {
+                    try {
+                        JSONObject o = new JSONObject(raw);
+                        if (EcosystemProtocol.validateIdeaBrief(o).isEmpty()) brief = o.toString();
+                    } catch (Exception ignored) {}
+                }
+            }
             String token = UUID.randomUUID().toString();
-            pending = new Pending(token, name, text, v);
+            pending = new Pending(token, name, text, v, brief);
             startActivity(new Intent(this, MainActivity.class).putExtra(X_TOKEN, token)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         } catch (Exception e) {

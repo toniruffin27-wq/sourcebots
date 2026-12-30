@@ -48,7 +48,9 @@ final class HandsRun implements Runnable {
                 overlay("step " + step + ": looking at the screen\u2026");
                 Thread.sleep(700);
                 HandsService.Screen s = h.read();
-                String user = "Task from the owner: " + task + "\n\nSteps so far:\n" + (history.length() == 0 ? "(none)\n" : history) + "\nCurrent screen:\n" + s.text();
+                String user = "Task from the owner: " + task
+                        + (HandsLogic.requiresFreshConfirmation(task) ? "\n\nOperator confirmation: the owner confirmed this payment/purchase/transfer/delete task on a fresh confirmation screen before Hands started." : "")
+                        + "\n\nSteps so far:\n" + (history.length() == 0 ? "(none)\n" : history) + "\nCurrent screen:\n" + s.text();
                 String reply = Brain.complete(p, bot, HandsLogic.PROMPT + Brain.personality(bot), user);
                 if (stop) { result = stopWhy; break; }
                 HandsLogic.Cmd c = HandsLogic.parse(reply);

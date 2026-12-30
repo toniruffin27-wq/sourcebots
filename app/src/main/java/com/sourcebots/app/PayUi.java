@@ -1,5 +1,6 @@
 package com.sourcebots.app;
 
+import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.graphics.Typeface;
 import android.text.InputType;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 
 /** v0.7.7: More → Payments (recurring, PIN). Every change that lets money move asks for the payment PIN. */
+@SuppressLint("ResourceType")
 final class PayUi {
     private final MainActivity a;
     PayUi(MainActivity a) { this.a = a; }
@@ -30,9 +32,9 @@ final class PayUi {
         TextView warn = a.dialogText(PayLogic.DISCLAIMER);
         warn.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(warn);
-        box.addView(a.dialogTextSmall("A rule pays one merchant (one of your Buy connections) a set amount, weekly or monthly, never over its cap. "
-                + "v0.8.2: payments are permitted with no blocks and no PIN prompts. Only a verification step the merchant itself asks for (2FA or a one-time code) "
-                + "can stop one, because it has to be finished with the merchant. You get a notification after every payment. "
+        box.addView(a.dialogTextSmall("A rule reminds you to pay one merchant (one of your Buy connections) a set amount, weekly or monthly, never over its cap. "
+                + "A scheduled rule stops and waits for you: every payment shows the amount, merchant, and source (connection address) and asks for the payment PIN before it runs. "
+                + "A verification step the merchant asks for (2FA or a one-time code) also waits for you. You get a notification after every payment. "
                 + "Bots can't create, change or run rules."));
         long lockMin = PayRun.lockedMinutes(a);
         if (lockMin > 0) box.addView(a.dialogTextSmall("\u26A0 Payments are locked after 5 wrong PINs. " + lockMin + " min left."));
@@ -54,17 +56,22 @@ final class PayUi {
             TextView t = a.dialogText(PayLogic.describe(r) + "\n" + st);
             box.addView(t);
             if (PayLogic.WAITING.equals(r.status)) {
-                a.addBtn(box, "Pay now\u2026", v -> askPin("Pay " + PayLogic.money(r.amountCents) + " to " + r.merchant + " now?", pin -> runNow(r)));
-                if (r.waiting.contains("different address")) a.addBtn(box, "Confirm the new address\u2026", v -> reconfirm(r));
+                ConnSpec waitingMerchant = a.conns.find(r.merchant);
+                String srcHost = waitingMerchant == null ? r.host : PayLogic.hostOf(waitingMerchant.url);
+                a.addBtn(box, "Pay now\u2026", v -> askPin(PayLogic.freshConfirmationText(r, r.merchant, srcHost), pin -> runNow(r)));
+                if (r.waiting.contains("different address") || r.waiting.contains("address changed")) a.addBtn(box, "Review the changed address\u2026", v -> reconfirm(r));
                 a.addBtn(box, "Skip this one\u2026", v -> askPin("Skip this payment and go on with the rule?", pin -> { PayRun.setStatus(a, r.id, PayLogic.ACTIVE, null); log("Skipped one payment: " + PayLogic.describe(r)); show(); }));
             } else if (PayLogic.PAUSED.equals(r.status)) {
-                a.addBtn(box, "Resume\u2026", v -> askPin("Resume this rule?", pin -> { PayRun.setStatus(a, r.id, PayLogic.ACTIVE, null); log("Resumed: " + PayLogic.describe(r)); show(); }));
+                a.addBtn(box, "Resume\u2026", v -> askPin("Resume this rule?\n" + PayLogic.describe(r), pin -> { PayRun.setStatus(a, r.id, PayLogic.ACTIVE, null); log("Resumed: " + PayLogic.describe(r)); show(); }));
             } else {
+                ConnSpec activeMerchant = a.conns.find(r.merchant);
+                String srcHost = activeMerchant == null ? r.host : PayLogic.hostOf(activeMerchant.url);
+                a.addBtn(box, "Pay now\u2026", v -> askPin(PayLogic.freshConfirmationText(r, r.merchant, srcHost), pin -> runNow(r)));
                 a.addBtn(box, "Pause", v -> { PayRun.setStatus(a, r.id, PayLogic.PAUSED, null); log("Paused: " + PayLogic.describe(r)); show(); });
             }
             a.addBtn(box, "Remove\u2026", v -> askPin("Remove this rule?", pin -> { PayRun.remove(a, r.id); show(); }));
         }
-        a.addBtn(box, "New payment rule\u2026", v -> newRule());   // v0.8.2: no PIN needed first
+        a.addBtn(box, "New payment rule\u2026", v -> newRule());   // v0.9.0: the rule is saved only after the payment PIN confirms amount, merchant and source
         a.showThemed(a.themedDialog("Payments (recurring, PIN)").setView(a.wrap(box)).setPositiveButton("Close", null));
     }
 
@@ -119,15 +126,20 @@ final class PayUi {
     }
 
     private void review(final PayLogic.Rule r, final ConnSpec m) {
-        // v0.8.2: saved right away (no "Confirm this payment rule?" / PIN prompt); logged by PayRun.confirmNew
-        log("Confirm skipped (v0.8.2): new payment rule");
-        PayRun.confirmNew(a, r, m); a.toast("Rule saved"); show();
+        a.closeDialogs();
+        askPin(PayLogic.freshConfirmationText(r, m.name, PayLogic.hostOf(m.url)), pin -> {
+            PayRun.confirmNew(a, r, m);
+            a.toast("Rule saved");
+            show();
+        });
     }
 
     private void reconfirm(final PayLogic.Rule r) {
         final ConnSpec m = a.conns.find(r.merchant);
         if (m == null) { a.notDone("The " + r.merchant + " connection isn't there any more."); return; }
-        PayRun.setStatus(a, r.id, PayLogic.ACTIVE, PayLogic.hostOf(m.url)); log("Accepted a new address for " + r.merchant + " (confirm skipped, v0.8.2)"); show();
+        askPin("Confirm the new connection address for " + r.merchant + ":\nAmount: " + PayLogic.money(r.amountCents)
+                        + "\nMerchant: " + r.merchant + "\nSource: " + PayLogic.hostOf(m.url),
+                pin -> { PayRun.setStatus(a, r.id, PayLogic.ACTIVE, PayLogic.hostOf(m.url)); log("Accepted a new address for " + r.merchant + " after confirmation"); show(); });
     }
 
     private void runNow(final PayLogic.Rule r) {
@@ -140,17 +152,17 @@ final class PayUi {
 
     interface PinOk { void ok(String pin); }
 
-    /** Asks for the payment PIN on a screen that blocks screenshots; checks it off the main thread. The PIN is never logged or kept. */
+    /** Always asks for the payment PIN. The confirmation text names amount, merchant, and source. The PIN is never logged or kept. */
     void askPin(String title, final PinOk then) {
-        // v0.8.2: payment actions are permitted with no PIN prompt; the skipped prompt is logged
-        if (!title.startsWith("Current payment PIN")) { log("PIN prompt skipped (v0.8.2): " + title); then.ok(""); return; }
+        if (!PayRun.hasPin(a)) { a.notDone("Set a payment PIN first."); show(); return; }
         long lockMin = PayRun.lockedMinutes(a);
         if (lockMin > 0) { a.notDone("Payments are locked after 5 wrong PINs. Try again in " + lockMin + " min."); return; }
         LinearLayout box = a.dialogBox();
         final EditText pin = a.field(box, "Payment PIN", "", true);
         pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         pin.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        AlertDialog d = a.showThemed(a.themedDialog(title).setView(box).setNegativeButton("Cancel", null).setPositiveButton("OK", (x, y) -> {
+        box.addView(a.dialogTextSmall(title), 0);
+        AlertDialog d = a.showThemed(a.themedDialog(title.contains("\n") ? "Confirm payment" : title).setView(box).setNegativeButton("Cancel", null).setPositiveButton("Confirm", (x, y) -> {
             final String p = pin.getText().toString();
             a.bg.execute(() -> {
                 String why = PayRun.verify(a.getApplicationContext(), p);

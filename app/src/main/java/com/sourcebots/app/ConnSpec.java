@@ -31,7 +31,7 @@ final class ConnSpec {
     String host = "", security = "ssl", user = "", from = "", secret = "";
     int port = 465;
 
-    /** v0.8.2: Buy and Delete run right away on request like Post and Do; only a connection she set to "confirm" herself asks. */
+    /** v0.9.0: the UI always confirms Buy and Delete; a connection set to "confirm" also asks here. */
     boolean needsConfirm(String actionType) {
         return "confirm".equals(policy);
     }

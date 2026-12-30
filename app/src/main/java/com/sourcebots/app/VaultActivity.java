@@ -123,10 +123,39 @@ public class VaultActivity extends Activity {
         }
     }
 
+    /** Re-authentication gate for key reads and key deletion. Uses the same persisted lockout as the lock screen. */
+    private void askReauth(String title, String why, final Runnable then) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setPadding(dp(18), dp(8), dp(18), dp(8));
+        b.addView(text(why, 14, th.dialogText));
+        final EditText code = field(b, "App lock code", "", true);
+        code.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        final AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(b)
+                .setNegativeButton("Cancel", null).setPositiveButton("Confirm", null).create();
+        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            final String pin = code.getText().toString();
+            new Thread(() -> {
+                final String whyBad = AppLock.verifyForSensitive(prefs, pin);
+                runOnUiThread(() -> {
+                    if (whyBad != null) { code.setText(""); Toast.makeText(this, whyBad, Toast.LENGTH_LONG).show(); return; }
+                    d.dismiss();
+                    then.run();
+                });
+            }, "vault-reauth").start();
+        }));
+        d.show();
+    }
+
     /** Copies one value as sensitive clipboard text and clears it after 45 seconds if it is still there. */
-    private void copy(VaultLogic.Entry e, String field) {
-        String v = e.get(field);
+    private void copy(final VaultLogic.Entry e, final String field) {
+        final String v = e.get(field);
         if (v.isEmpty()) return;
+        askReauth("Copy " + field + "?", "Enter your app lock code to copy the " + field + " of " + e.kind + ":" + e.name + ". The clipboard clears in 45 seconds.", () -> doCopy(e, field, v));
+    }
+
+    private void doCopy(VaultLogic.Entry e, String field, String v) {
         final Context app = getApplicationContext();
         final ClipboardManager cm = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
         ClipData clip = ClipData.newPlainText(CLIP_LABEL, "number".equals(field) ? VaultLogic.digits(v) : v);
@@ -182,13 +211,21 @@ public class VaultActivity extends Activity {
         d.show();
     }
 
-    /** v0.8.2: removes right away (no "Remove?" prompt); logged. */
+    /** v0.9.0: two-step delete plus app lock re-authentication. Saved music and other entries are untouched. */
     private void remove(final VaultLogic.Entry e) {
+        new AlertDialog.Builder(this).setTitle("Remove " + e.kind + ":" + e.name + "?")
+                .setMessage("This removes the saved " + e.kind + " from the secure hand-over panel. It cannot be undone.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Continue", (d, w) -> askReauth("Confirm removal", "Enter your app lock code to remove " + e.kind + ":" + e.name + ".", () -> doRemove(e)))
+                .show();
+    }
+
+    private void doRemove(VaultLogic.Entry e) {
         List<VaultLogic.Entry> all = VaultStore.load(prefs);
         VaultLogic.Entry hit = VaultLogic.find(all, e.kind, e.name);
         if (hit != null) all.remove(hit);
         try { VaultStore.save(prefs, all); } catch (Exception ex) { Toast.makeText(this, "Couldn't save it on this tablet.", Toast.LENGTH_LONG).show(); return; }
-        new ConnRun(getFilesDir(), prefs).log("HANDOVER", null, "Removed " + e.kind + ":" + e.name, "removed from the secure hand-over panel (confirm skipped, v0.8.2)", true);
+        new ConnRun(getFilesDir(), prefs).log("HANDOVER", null, "Removed " + e.kind + ":" + e.name, "removed after confirmation and app lock re-authentication", true);
         render();
     }
 

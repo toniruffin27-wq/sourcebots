@@ -24,8 +24,8 @@ import java.util.TimeZone;
 
 /**
  * v0.7.7: PIN-gated recurring payments. Rules live in files/payments.json (no secrets); the payment PIN is only a PBKDF2 hash in prefs.
- * A due rule pays by itself only if PayLogic.check passes. Otherwise, and on any verification (2FA / one-time code) step,
- * it stops, marks the rule waiting and notifies her. A notification follows every payment.
+ * v0.9.0: a due rule never pays by itself; it stops, marks the rule waiting and notifies her. Pay now always shows amount, merchant and source
+ * and asks for the payment PIN. Any verification (2FA / one-time code) step also waits for her. A notification follows every payment.
  */
 final class PayRun {
     private PayRun() {}
@@ -174,7 +174,7 @@ final class PayRun {
             boolean changed = false;
             for (PayLogic.Rule r : all) {
                 if (!PayLogic.ACTIVE.equals(r.status)) continue;
-                setAlarm(c, r);   // v0.8.2: a payment that came due while the tablet was off runs right away instead of waiting for her tap
+                setAlarm(c, r);   // v0.9.0: when it fires, PayLogic stops it for a fresh amount, merchant and source confirmation
             }
             if (changed) save(c, all);
         }
@@ -201,7 +201,7 @@ final class PayRun {
             if (stop == null && !conns.missingSecrets(m).isEmpty()) stop = "Save the secret " + conns.missingSecrets(m).get(0) + " on the " + m.name + " connection first.";
             if (stop != null) return waitFor(c, all, r, m, stop);
             String notes = PayLogic.notes(r, m.name, m.kind, PayLogic.hostOf(m.url));
-            if (!notes.isEmpty()) conns.log("PAY", m, "Not blocked (v0.8.2): " + PayLogic.describe(r), notes, true);
+            if (!notes.isEmpty()) conns.log("PAY", m, "After fresh confirmation: " + PayLogic.describe(r), notes, true);
             Map<String, String> p = new LinkedHashMap<>();
             p.put("amount", PayLogic.plain(r.amountCents)); p.put("amount_cents", String.valueOf(r.amountCents));
             p.put("currency", r.currency); p.put("note", r.note); p.put("merchant", r.merchant);
@@ -226,7 +226,7 @@ final class PayRun {
             setAlarm(c, r);
             conns.log("PAY", m, what, result, true);
             String next = new java.text.SimpleDateFormat("EEE MMM d, h:mm a", java.util.Locale.US).format(new java.util.Date(r.next));
-            notify(c, r, "Paid " + PayLogic.money(r.amountCents) + " to " + r.merchant, PayLogic.describe(r) + "\nMerchant answered: " + result + "\nNext: " + next);
+            notify(c, r, "Payment complete", "Open SourceBots to review the payment and its next run.");
             return "Paid " + PayLogic.money(r.amountCents) + " to " + r.merchant + ".";
         }
     }
@@ -236,21 +236,16 @@ final class PayRun {
         save(c, all);
         cancelAlarm(c, r.id);
         new ConnRun(c.getFilesDir(), prefs(c)).log("PAY", m, "Stopped: " + PayLogic.describe(r), why, false);
-        notify(c, r, "Payment waiting for your tap", PayLogic.describe(r) + "\n" + why);
+        notify(c, r, "Payment waiting for your tap", "Open SourceBots to confirm the amount, merchant and source.");
         return "Stopped: " + why;
     }
 
     static void notify(Context c, PayLogic.Rule r, String title, String text) {
         try {
-            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
-            nm.createNotificationChannel(new NotificationChannel(CH, "Payments", NotificationManager.IMPORTANCE_HIGH));
             Intent open = new Intent(c, MainActivity.class).putExtra("openPayments", true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            PendingIntent pi = PendingIntent.getActivity(c, ("payn" + r.id).hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification.Builder b = new Notification.Builder(c, CH).setSmallIcon(R.drawable.ic_notify).setContentTitle(title)
-                    .setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(pi).setAutoCancel(true);
-            if (Build.VERSION.SDK_INT >= 31) b.setVisibility(Notification.VISIBILITY_PRIVATE);
-            nm.notify(("payn" + r.id).hashCode(), b.build());
+            String channel = title.toLowerCase(java.util.Locale.US).contains("waiting") ? EcoNotify.CH_ISSUES : EcoNotify.CH_STATUS;
+            EcoNotify.notify(c, channel, ("payn" + r.id).hashCode(), title, text, open);
         } catch (Exception ignored) {}
     }
 }

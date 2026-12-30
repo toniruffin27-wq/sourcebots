@@ -1,5 +1,6 @@
 package com.sourcebots.app;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -43,6 +44,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -54,16 +56,19 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * SourceBots v0.4: bots she creates herself, each with its own look, instructions, chat history and tasks.
  * Built on Great Source AI's visual language (white-and-gold day / starry night, Italianno + Cormorant SC, sacred geometry).
- * Bots can email, post, buy, delete and run Connections; v0.8.2: Buy and Delete run right away on request, like Post and Do.
+ * Bots can email, post, buy, delete and run Connections; v0.9.0: buy and delete actions wait for confirmation and app lock re-authentication.
  */
+@SuppressLint("ResourceType")
 public class MainActivity extends Activity {
     static final String GOLD = "#D4AF5A";
     static final int REQ_FLOAT_PIC = 16;
@@ -79,6 +84,8 @@ public class MainActivity extends Activity {
     Store store;
     private Biz biz;
     ConnRun conns;
+    EcoIssueReporter issues;
+    ConversationThreads threads;
     private String bizTab = "Today";
     private Uri pendingDelFile;
     Typeface script, serifSC;
@@ -104,6 +111,10 @@ public class MainActivity extends Activity {
     private Store.Bot current;
     private List<Store.Msg> msgs = new ArrayList<>();
     private String workingBot = null;
+    private LinearLayout autonomyBar;
+    private TextView autonomyText;
+    private AlertDialog autonomyConfirm;
+    final ExecutorService autoBg = Executors.newSingleThreadExecutor();   // v0.9.1: autonomous steps never block chat or app-lock checks
 
     // app lock
     private AppLock lock;
@@ -158,6 +169,9 @@ public class MainActivity extends Activity {
         store = new Store(getFilesDir());
         biz = new Biz(getFilesDir());
         conns = new ConnRun(getFilesDir(), prefs);
+        issues = new EcoIssueReporter(this, prefs, AppVersion.NAME);
+        threads = new ConversationThreads(getFilesDir());
+        bg.execute(() -> { try { issues.flush(); } catch (Exception ignored) {} });
         RuntimeHost.start(this, prefs, store.bots);   // v0.8.9 bot runtime + 127.0.0.1 API (async turns, memory, schedules); v0.8.11 confirmed delete
         ReminderReceiver.scheduleAll(this, biz);
         current = store.bot(prefs.getString("currentBot", ""));
@@ -187,7 +201,7 @@ public class MainActivity extends Activity {
         if ("schedules".equals(screen) || ("chat".equals(screen) && current != null && workingBot == null)) show(screen);
     }
 
-    @Override protected void onDestroy() { if (CallService.listener == callListener) CallService.listener = null; Sched.onChange = null; if (tts != null) tts.shutdown(); if (neural != null) neural.release(); voiceBg.shutdownNow(); bg.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() { AutonomyEngine.stopAll("App closed"); HandsRun.stopAll("App closed"); if (CallService.listener == callListener) CallService.listener = null; Sched.onChange = null; if (tts != null) tts.shutdown(); if (neural != null) neural.release(); voiceBg.shutdownNow(); autoBg.shutdownNow(); bg.shutdownNow(); super.onDestroy(); }
 
     @Override public void onBackPressed() {
         if (locked) { if (!lock.cancelChange()) moveTaskToBack(true); return; }
@@ -297,6 +311,91 @@ public class MainActivity extends Activity {
     }
 
     private void handTo(Store.Bot bot, BotHandoffActivity.Pending h, boolean start) {
+        if (h.ideaBrief != null && !h.ideaBrief.trim().isEmpty()) {
+            reviewIdeaHandoff(bot, h, start);
+            return;
+        }
+        deliverHandoff(bot, h, start);
+    }
+
+    /** v0.9.0: an IdeaBrief from Great Source AI is reviewed and approved before any build handoff. */
+    private void reviewIdeaHandoff(final Store.Bot bot, final BotHandoffActivity.Pending h, final boolean start) {
+        final JSONObject brief, plan;
+        try {
+            brief = new JSONObject(h.ideaBrief);
+            List<String> be = EcosystemProtocol.validateIdeaBrief(brief);
+            if (!be.isEmpty()) throw new IllegalArgumentException(EcosystemProtocol.errorsText(be));
+            plan = EcosystemProtocol.planFromBrief(brief);
+        } catch (Exception e) {
+            toast("The idea brief was invalid, so it opened as a normal draft.");
+            deliverHandoff(bot, h, start);
+            return;
+        }
+        LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall("Idea brief: " + brief.optString("title", "Idea") + "\n" + brief.optString("goal", "")));
+        box.addView(dialogTextSmall("\nBotPlan \u2014 review every step and acceptance check before approving:"));
+        JSONArray steps = plan.optJSONArray("steps");
+        if (steps != null) {
+            for (int i = 0; i < steps.length(); i++) {
+                JSONObject s = steps.optJSONObject(i);
+                if (s == null) continue;
+                box.addView(dialogTextSmall((i + 1) + ". " + s.optString("action", "")
+                        + "\n   Owner: " + s.optString("owner", "") + " \u00b7 Risk: " + s.optString("risk", "")
+                        + "\n   Done when: " + s.optString("done_when", "")));
+            }
+        }
+        JSONArray questions = plan.optJSONArray("questions");
+        if (questions != null && questions.length() > 0) {
+            StringBuilder q = new StringBuilder("\nQuestions for you:");
+            for (int i = 0; i < questions.length(); i++) q.append("\n\u2022 ").append(questions.optString(i, ""));
+            box.addView(dialogTextSmall(q.toString()));
+        }
+        box.addView(dialogTextSmall("\nApproving creates a BotPlan and a BuildPacket for a work branch and pull request. Nothing is committed to main. Source Hub still asks before risky actions."));
+        label(box, "Target repository");
+        final RadioGroup repos = new RadioGroup(this);
+        final String[] names = EcosystemProtocol.TARGET_REPOS;
+        for (int i = 0; i < names.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(9300 + i);
+            rb.setText(names[i]);
+            rb.setTextColor(th.dialogText);
+            repos.addView(rb);
+        }
+        repos.check(9300);
+        box.addView(repos);
+        final AlertDialog d = showThemed(themedDialog("Review bot plan").setView(wrap(box))
+                .setPositiveButton("Approve plan", null).setNegativeButton("Cancel", null));
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int which = repos.getCheckedRadioButtonId() - 9300;
+            if (which < 0 || which >= names.length) { toast("Choose a target repository."); return; }
+            try {
+                JSONObject approved = EcosystemProtocol.approvePlan(plan);
+                JSONObject packet = EcosystemProtocol.approvedBuildPacket(approved, names[which]);
+                prefs.edit().putString("lastApprovedBuildPacket", packet.toString()).apply();
+                d.dismiss();
+                boolean sent = sendBuildPacketToHub(packet);
+                toast(sent ? "Approved plan sent to Source Hub" : "Approved plan saved here. Install Source Hub to send it.");
+                deliverHandoff(bot, h, start);
+            } catch (Exception e) { notDone("Could not build the packet: " + errText(e)); }
+        });
+    }
+
+    /** Sends an operator-approved BuildPacket to Source Hub through its exported handoff activity. */
+    private boolean sendBuildPacketToHub(JSONObject packet) {
+        try {
+            Intent i = new Intent(EcosystemBusLogic.ACTION_HANDOFF);
+            i.setPackage(EcosystemTrust.PKG_HUB);
+            i.putExtra(EcosystemProtocol.EXTRA_BUILD_PACKET, packet.toString());
+            i.putExtra("source", EcosystemTrust.PKG_SELF);
+            i.putExtra("summary", "Approved BuildPacket for " + packet.optString("target_repo", "repo")
+                    + ": " + packet.optString("title", ""));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    private void deliverHandoff(final Store.Bot bot, final BotHandoffActivity.Pending h, final boolean start) {
         openBot(bot);
         input.setText(h.text);
         input.setSelection(input.getText().length());
@@ -602,6 +701,33 @@ public class MainActivity extends Activity {
         line.setBackground(new Sacred.Art(Sacred.Kind.DIVIDER, 1f, Sacred.Place.CENTER, 1f, dens, 1f, th.divider));
         line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         root.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(9)));
+
+        // v0.9.1: always-visible Stop bar while a bot acts alone
+        autonomyBar = new LinearLayout(this);
+        autonomyBar.setOrientation(LinearLayout.HORIZONTAL);
+        autonomyBar.setGravity(Gravity.CENTER_VERTICAL);
+        autonomyBar.setBackgroundColor(c("#9E1B1B"));
+        autonomyBar.setPadding(dp(10), dp(5), dp(6), dp(5));
+        autonomyBar.setVisibility(View.GONE);
+        autonomyText = new TextView(this);
+        autonomyText.setTextColor(Color.WHITE);
+        autonomyText.setTextSize(13);
+        autonomyText.setSingleLine(true);
+        autonomyText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        autonomyBar.addView(autonomyText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button stopAllBtn = new Button(this);
+        stopAllBtn.setText("STOP");
+        stopAllBtn.setAllCaps(true);
+        stopAllBtn.setTextColor(Color.WHITE);
+        stopAllBtn.setContentDescription("Stop all bot actions now");
+        GradientDrawable stopBg = new GradientDrawable();
+        stopBg.setColor(c("#C62828"));
+        stopBg.setCornerRadius(dp(12));
+        stopBg.setStroke(dp(1), Color.WHITE);
+        stopAllBtn.setBackground(stopBg);
+        stopAllBtn.setOnClickListener(v -> { haptic(v); stopAutonomy("Stopped by you"); });
+        autonomyBar.addView(stopAllBtn, new LinearLayout.LayoutParams(dp(82), dp(40)));
+        root.addView(autonomyBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout strip = new LinearLayout(this);
         strip.setGravity(Gravity.CENTER_VERTICAL);
@@ -1128,6 +1254,7 @@ public class MainActivity extends Activity {
 
     private void onSend() {
         if (current == null) { toast("Create a bot first."); return; }
+        if (AutonomyEngine.running()) { toast("A bot is still working. Tap STOP first."); return; }
         if (workingBot != null) { toast("A bot is still working"); return; }
         String text = input.getText().toString().trim();
         if (text.isEmpty() && pendingAttach == null) { toast("Type a message, attach a file, or use the microphone."); return; }
@@ -1144,8 +1271,20 @@ public class MainActivity extends Activity {
         input.setText("");
         msgs.add(new Store.Msg("user", text));
         store.saveMessages(current.id, msgs);
+        if (threads != null) threads.addTurn(threadSession(current.id), "user", text, System.currentTimeMillis(), "Answer or ask a clarifying question", null);
         messageList.addView(userRow(text));
         ask(current, msgs);
+    }
+
+    /** One persistent conversation thread per bot, so summary and pending questions survive restarts. */
+    private String threadSession(String botId) {
+        String key = "threadSession:" + botId;
+        String id = prefs.getString(key, "");
+        if (!EcosystemProtocol.isUuid(id)) {
+            id = EcosystemProtocol.newId();
+            prefs.edit().putString(key, id).apply();
+        }
+        return id;
     }
 
     private void ask(final Store.Bot bot, final List<Store.Msg> list) {
@@ -1159,6 +1298,7 @@ public class MainActivity extends Activity {
         if ("chat".equals(screen) && bot == current && messageList != null) { messageList.addView(live, rowParams(false)); scrollDown(); }
         setBusyUi();
         final List<Store.Msg> snapshot = new ArrayList<>(list);
+        final String goal = Brain.newestUser(snapshot);
         final String records = biz.snapshot();
         final String connections = conns.forBrain();
         final StringBuilder streamed = new StringBuilder();
@@ -1174,7 +1314,12 @@ public class MainActivity extends Activity {
             final String r = reply, er = err;
             ui.post(() -> {
                 workingBot = null;
-                if (r != null) { Sched.mergeFromDisk(store, bot.id, list); list.add(new Store.Msg("assistant", r)); store.saveMessages(bot.id, list); if (!Brain.lastBrain.isEmpty()) toast("Answered by: " + Brain.lastBrain); }
+                if (r != null) {
+                    Sched.mergeFromDisk(store, bot.id, list); list.add(new Store.Msg("assistant", r)); store.saveMessages(bot.id, list);
+                    if (threads != null) threads.addTurn(threadSession(bot.id), "assistant", r, System.currentTimeMillis(), "Continue the task or hand off an IdeaBrief", null);
+                    if (!Brain.lastBrain.isEmpty()) toast("Answered by: " + Brain.lastBrain);
+                }
+                if (er != null) reportIssue("MODEL_REPLY", er, "chat");
                 if ("chat".equals(screen) && bot == current) {
                     show("chat");
                     if (er != null) addSystem(er, () -> ask(bot, list));
@@ -1183,12 +1328,13 @@ public class MainActivity extends Activity {
                     setBusyUi();
                     toast(er != null ? bot.name + ": " + er : bot.name + " answered");
                 }
+                if (r != null && er == null) startAutonomy(bot, goal, r);
             });
         });
     }
 
     private void setBusyUi() {
-        boolean busy = workingBot != null;
+        boolean busy = workingBot != null || AutonomyEngine.running();
         renderSidebar();
         send.setEnabled(!busy);
         send.setAlpha(busy ? 0.5f : 1f);
@@ -1630,7 +1776,7 @@ public class MainActivity extends Activity {
         section(box, "Brain");
         final RadioGroup botBrain = brainPicker(prefs.getString("brainMode:" + editing.id, ""), true);
         box.addView(botBrain);
-        box.addView(dialogTextSmall("Bots can email, post, buy and delete for you through Connections. Buy and Delete run right away when you ask, like Post and Do. They never ask for passwords."));
+        box.addView(dialogTextSmall("Bots can email, post, buy and delete for you through Connections. Buy always asks first. Delete asks first and re-authenticates with your app lock code. Connections that use a saved login or card also ask for the app lock code before reading it."));
         if (create) { section(box, "Schedules"); box.addView(dialogTextSmall("Save this bot first, then open its Edit page to give it schedules.")); }
         else sched().botSection(box, existing);
         refreshLook();
@@ -1668,10 +1814,11 @@ public class MainActivity extends Activity {
         if (!create) d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> confirmRemoveBot(existing, d));
     }
 
-    /** v0.8.2: removes right away (no "Remove?" prompt); logged. */
+    /** v0.9.0: removing a bot from the editor asks once, then re-authenticates with the app lock code. */
     private void confirmRemoveBot(final Store.Bot b, final AlertDialog editor) {
-                {
-                    conns.log("DELETE", null, "Bot " + b.name + ", its chat and its tasks", "Removed (confirm skipped, v0.8.2).", true);
+        showThemed(themedDialog("Remove " + b.name + "?").setView(dialogText("This removes " + b.name + ", its chat, its tasks and its scheduled wake-ups. It cannot be undone."))
+                .setPositiveButton("Continue", (x, y) -> reauthAndRun("Confirm removal", "Enter your app lock code to remove " + b.name + ".", () -> {
+                    conns.log("DELETE", null, "Bot " + b.name + ", its chat and its tasks", "Removed after confirmation and app lock re-authentication.", true);
                     store.bots.remove(b);
                     Sched.deleteForBot(this, b.id);
                     List<Store.Task> keep = new ArrayList<>();
@@ -1684,7 +1831,8 @@ public class MainActivity extends Activity {
                     current = store.bots.isEmpty() ? null : store.bots.get(0);
                     msgs = current == null ? new ArrayList<Store.Msg>() : store.messages(current.id);
                     show("chat");
-                }
+                }))
+                .setNegativeButton("Cancel", null));
     }
 
     private void refreshLook() {
@@ -1751,10 +1899,10 @@ public class MainActivity extends Activity {
 
     private void showHands() {
         LinearLayout box = dialogBox();
-        box.addView(dialogTextSmall("Hands lets a bot read the screen and tap, type, scroll and open apps to do a task you approve. It asks before every task, shows a red STOP button the whole time, works only in apps you allow below, never touches Android Settings or installers, and never types passwords or card numbers. Every step is written to the Activity log."));
+        box.addView(dialogTextSmall("Hands lets a bot read the screen and tap, type, scroll and open apps to do a task you give it. It runs normal steps in apps you allow below without asking each time, shows a red STOP button the whole time, never touches Android Settings or installers, and never types passwords or card numbers. Payments, purchases, transfers and deletes ask first. Every step is written to the Activity log."));
         box.addView(dialogTextSmall(handsOn() ? "\u2713 Hands is on." : "\u26A0 Hands is off. Turn on 'SourceBots Hands' in Android Settings \u2192 Accessibility (Installed apps / Downloaded apps)."));
         addBtn(box, "Open Accessibility settings", v -> { try { startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception e) { toast("Open Android Settings \u2192 Accessibility"); } });
-        if (HandsRun.running()) addBtn(box, "STOP the running task", v -> HandsRun.stopAll("Stopped by you"));
+        if (HandsRun.running() || AutonomyEngine.running()) addBtn(box, "STOP the running task", v -> stopAutonomy("Stopped by you"));
         addBtn(box, "Start a task\u2026", v -> {
             if (current == null) { notDone("Open a bot first; that bot does the task."); return; }
             LinearLayout b2 = dialogBox();
@@ -1781,27 +1929,45 @@ public class MainActivity extends Activity {
         showThemed(themedDialog("SourceBots Hands").setView(wrap(box)).setPositiveButton("Close", null));
     }
 
-    /** Kate's permission for one Hands task, then it runs with the overlay + Stop button. */
+    /** A Hands task the owner gave runs at once. Only money and hard-to-undo deletes ask for fresh details first. */
     private void askHands(final Store.Bot bot, final String task) {
         if (!prefs.getBoolean("screenControl", true)) { toast("Screen control is off in Settings → Access"); return; }   // v0.8.3 toggle
         if (bot == null || task == null || task.length() < 3) { notDone("Describe the task first."); return; }
         if (!handsOn()) { showHands(); return; }
-        StringBuilder allowed = new StringBuilder();
-        for (String k : prefs.getAll().keySet()) if (k.startsWith("handsAllow:") && prefs.getBoolean(k, false)) allowed.append(allowed.length() == 0 ? "" : ", ").append(k.substring(11));
-        showThemed(themedDialog("Let " + bot.name + " use the tablet?").setView(wrap(withText("Task: " + task + "\n\nAllowed apps: " + (allowed.length() == 0 ? "none yet (Hands \u2192 Allowed apps)" : allowed) + "\n\nA red STOP button stays at the top of the screen. Buys, pays, posts or deletes only when the task says so, without asking again. It never types passwords.")))
-                .setPositiveButton("Cancel", null)
-                .setNegativeButton("Start", (x, y) -> {
-                    try {
-                        new HandsRun(prefs, bot, task, conns, (b, summary) -> {
-                            List<Store.Msg> l = store.messages(b.id);
-                            l.add(new Store.Msg("assistant", "\u270B Hands: " + summary));
-                            store.saveMessages(b.id, l);
-                            if ("chat".equals(screen) && current != null && current.id.equals(b.id)) show("chat");
-                            toast(b.name + ": Hands finished");
-                        }).start();
-                        moveTaskToBack(true);
-                    } catch (Exception e) { notDone(errText(e)); }
-                }));
+        if (HandsLogic.requiresFreshConfirmation(task)) confirmHandsSensitive(bot, task);
+        else startHands(bot, task);
+    }
+
+    /** v0.9.0: a fresh, explicit confirmation naming amount (for money), merchant/target, and source, then app lock re-auth. */
+    private void confirmHandsSensitive(final Store.Bot bot, final String task) {
+        LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall("Task: " + task + "\n\nThis task pays, buys, transfers or deletes. Payments, purchases, transfers and deletes always need a fresh confirmation naming the amount, merchant and source. Type the exact details below. Nothing runs until you confirm them and re-enter your app lock code."));
+        final EditText amount = field(box, HandsLogic.isMoneyTask(task) ? "Exact amount (like 12.50)" : "Amount (not needed for a delete)", "", false);
+        final EditText merchant = field(box, HandsLogic.isMoneyTask(task) ? "Exact merchant or recipient" : "Exact item or target to delete", "", false);
+        final EditText source = field(box, "Exact source: card/account and site/app", "", false);
+        final AlertDialog d = showThemed(themedDialog(HandsLogic.isMoneyTask(task) ? "Confirm payment task" : "Confirm delete task")
+                .setView(wrap(box)).setPositiveButton("Confirm details", null).setNegativeButton("Cancel", null));
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            final String a = amount.getText().toString(), m = merchant.getText().toString(), s = source.getText().toString();
+            final String why = HandsLogic.confirmationProblem(task, a, m, s);
+            if (why != null) { notDone(why); return; }
+            d.dismiss();
+            reauthAndRun("Confirm money or delete task", "Enter your app lock code to start this one confirmed task. It will stop if the bot tries a different amount, merchant or source.",
+                    () -> startHands(bot, HandsLogic.confirmedTask(task, a, m, s)));
+        });
+    }
+
+    private void startHands(final Store.Bot bot, final String task) {
+        try {
+            new HandsRun(prefs, bot, task, conns, (b, summary) -> {
+                List<Store.Msg> l = store.messages(b.id);
+                l.add(new Store.Msg("assistant", "\u270B Hands: " + summary));
+                store.saveMessages(b.id, l);
+                if ("chat".equals(screen) && current != null && current.id.equals(b.id)) show("chat");
+                toast(b.name + ": Hands finished");
+            }).start();
+            moveTaskToBack(true);
+        } catch (Exception e) { notDone(errText(e)); }
     }
 
     // ===== v0.6 profile helpers: shape, colour picker, personality, voice =====
@@ -2102,15 +2268,14 @@ public class MainActivity extends Activity {
         if (title != null) {
             final String key = "act:" + (current == null ? "" : current.id) + ":" + line.hashCode();
             final boolean did = prefs.getBoolean(key, false);
-            boolean auto = isAutoConn(f[0]);
-            final Button go = goldButton(did ? "\u2713 Done" : auto ? "Sending…" : "Review and confirm");
+            boolean auto = isAutoConn(f[0]) || AutonomyPolicy.canRunAlone(f);
+            final Button go = goldButton(did ? "\u2713 Done" : auto ? "Run now" : "Review and confirm");
             go.setAllCaps(false);
-            go.setContentDescription(title + ". " + d.getText() + (did ? ". Done already." : auto ? ". Sending now." : ". Double-tap to review and confirm."));
+            go.setContentDescription(title + ". " + d.getText() + (did ? ". Done already." : auto ? ". Runs without a per-step question." : ". Double-tap to review and confirm."));
             go.setOnClickListener(v -> confirmAction(f, title, key, go));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
             lp.topMargin = dp(8);
             card.addView(go, lp);
-            if (auto && !did) go.post(() -> startConnAction(f, key, go));
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(6);
@@ -2146,7 +2311,7 @@ public class MainActivity extends Activity {
             case "APP_BUILD": case "APP_INSTALL": case "APP_REVERT": case "PLAY_UPLOAD": return f[1];
             case "TERMUX": return f[1] + "\n(Asks you before it runs.)";
             case "DRIVE": case "GMAIL": case "CLIP": case "KNOWLEDGE": return "Opens it in SourceBots.";
-            case "HANDS": return f[1] + "\n(Asks your permission first. A Stop button stays on screen.)";
+            case "HANDS": return f[1] + "\n(Runs in apps you allowed without asking each normal step. A Stop button stays on screen. Money and deletes ask first.)";
             case "HANDOVER": return (VaultLogic.handoverTarget(f[1]) == null ? "A saved login or card" : VaultLogic.handoverTarget(f[1])) + (f[2].isEmpty() ? "" : "\nWhy: " + f[2]) + "\n(Opens your secure hand-over panel. You copy what the site needs yourself. The bot never sees the value.)";
             case "DIAL": return "Opens Phone with " + ExtrasLogic.dialNumber(f[1]) + " filled in. You place the call.";
             case "CONTACT": return "Opens Contacts so you can pick " + (f[1].isEmpty() ? "a person" : f[1]) + ".";
@@ -2177,7 +2342,7 @@ public class MainActivity extends Activity {
             case "POST": return "Sends this post now through your Post connection.";
             case "DO": return "Runs this connection now.";
             case "BUY": return f.length > 4 && f[4].startsWith("http") ? "Opens this page so you can pay yourself. SourceBots does not store a card or charge you." : "Sends this purchase request now through your Buy connection.";
-            case "DELETE": return "Permanently removes what is listed, right away. Outside files are only deleted if you pick them.";
+            case "DELETE": return "Permanently removes what is listed after you confirm and re-enter your app lock code. Outside files are only deleted if you pick them.";
             default: return "Saves this in SourceBots on this tablet only.";
         }
     }
@@ -2185,14 +2350,30 @@ public class MainActivity extends Activity {
     private void confirmAction(final String[] f, String title, final String key, final Button btn) {
         if (Actions.isTool(f[0])) { runTool(f); return; }
         if (isAutoConn(f[0])) { startConnAction(f, key, btn); return; }
-        String again = prefs.getBoolean(key, false) ? "\n\nYou already did this once." : "";
+        if (AutonomyPolicy.canRunAlone(f)) {
+            try {
+                String r = runAction(f);
+                if (key != null) prefs.edit().putBoolean(key, true).apply();
+                if (btn != null) btn.setText("\u2713 Done");
+                if (r != null) toast(r);
+            } catch (Exception e) { showThemed(themedDialog("Not done").setView(dialogText(e.getMessage())).setPositiveButton("OK", null)); }
+            return;
+        }
+        String again = key != null && prefs.getBoolean(key, false) ? "\n\nYou already did this once." : "";
         if ("SUMMARY".equals(f[0])) { showSummary(); prefs.edit().putBoolean(key, true).apply(); return; }
+        if ("BUY".equals(f[0]) || "DELETE".equals(f[0])) {
+            final Runnable run = () -> startConnAction(f, key, btn);
+            if ("DELETE".equals(f[0])) confirmDeleteWithReauth(title, describe(f) + "\n\n" + whatHappens(f), run);
+            else showThemed(themedDialog(title).setView(dialogText(describe(f) + "\n\n" + whatHappens(f) + again))
+                    .setPositiveButton("Confirm buy", (x, y) -> run.run()).setNegativeButton("Cancel", null));
+            return;
+        }
         showThemed(themedDialog(title).setView(dialogText(describe(f) + "\n\n" + whatHappens(f) + again))
                 .setPositiveButton("ITEM_REMOVE".equals(f[0]) ? "Remove" : "Do it", (x, y) -> {
                     try {
                         String r = runAction(f);
-                        prefs.edit().putBoolean(key, true).apply();
-                        btn.setText("\u2713 Done");
+                        if (key != null) prefs.edit().putBoolean(key, true).apply();
+                        if (btn != null) btn.setText("\u2713 Done");
                         if (r != null) toast(r);
                     } catch (Exception e) { showThemed(themedDialog("Not done").setView(dialogText(e.getMessage())).setPositiveButton("OK", null)); }
                 }).setNegativeButton("Cancel", null));
@@ -2220,8 +2401,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** v0.8.2: Buy and Delete join the actions that run right away on request (no confirm prompt). */
-    private boolean isAutoConn(String t) { return "EMAIL".equals(t) || "POST".equals(t) || "DO".equals(t) || "SEV".equals(t) || "GSAI".equals(t) || "BUY".equals(t) || "DELETE".equals(t); }
+    /** v0.9.0: BUY and DELETE are no longer auto-confirmed. Email, Post, Do and app handoffs keep their existing flow. */
+    private boolean isAutoConn(String t) { return "EMAIL".equals(t) || "POST".equals(t) || "DO".equals(t) || "SEV".equals(t) || "GSAI".equals(t); }
 
     /** v0.8.1: 3-app bridge. Sends text to Sevz (SEND_TO_SEV) or Great Source AI (SEND_TO_GSAI) right away. Returns what happened. */
     private String sendToApp(String kind, String text) {
@@ -2247,9 +2428,317 @@ public class MainActivity extends Activity {
     }
 
 
-    /** v0.8.2: Buy and Delete no longer show a confirm dialog; they run right away (startConnAction logs the skipped confirm). */
+    // ===== v0.9.1: autonomous operation: plan, act, log, Stop; money/delete still confirm =====
+
+    private void startAutonomy(final Store.Bot bot, final String goal, final String reply) {
+        if (bot == null || goal == null || goal.trim().isEmpty()) return;
+        if (!prefs.getBoolean("autonomyOn", true)) return;
+        if (Actions.lines(reply).isEmpty()) return;
+        if (AutonomyEngine.running()) { toast("A bot is already working. Tap STOP first."); return; }
+        final AutonomyEngine.Planner planner = (g, results, round) -> {
+            String sys = Brain.system(bot, biz.snapshot(), conns.forBrain())
+                    + "\n\nYou are acting on your own for the owner's goal. Plan and carry out the next normal steps by writing ACTION lines, one per line. "
+                    + "Do not ask for approval before normal steps. The app logs every action and the owner can Stop at any time. "
+                    + "Money actions and deletes that are hard to undo still need a fresh confirmation from the owner. "
+                    + "If the goal is complete, reply DONE | short summary.";
+            StringBuilder done = new StringBuilder();
+            for (String r : results) done.append("- ").append(r).append('\n');
+            String user = "The owner's goal: " + goal + "\n\nActions already done:\n" + done
+                    + "\nWrite the next ACTION lines for the goal, or DONE | short summary.";
+            String next = Brain.complete(prefs, bot, sys, user);
+            List<String> acts = Actions.lines(next == null ? "" : next);
+            if (acts.isEmpty()) return new ArrayList<>();
+            return acts;
+        };
+        final AutonomyEngine.Host host = new AutonomyEngine.Host() {
+            @Override public String ask(String[] f, String line) throws Exception { return askAutonomyConfirm(bot, f); }
+            @Override public String runAuto(String[] f, String line) throws Exception { return runAutonomyAuto(bot, f, line); }
+            @Override public String runConfirmed(String[] f, String line, String confirmation) throws Exception { return runAutonomyConfirmed(bot, f, line, confirmation); }
+            @Override public void log(String action, String status, String detail, boolean ok) {
+                AutonomyLog.append(getFilesDir(), action, status, detail, ok);
+                conns.log("AUTONOMY", null, action + " \u2014 " + status, detail, ok);
+            }
+            @Override public void status(String text) { ui.post(() -> setAutonomyStatus(text)); }
+            @Override public void finished(String summary, boolean stopped) {
+                ui.post(() -> {
+                    setAutonomyStatus("");
+                    setBusyUi();
+                    if (current != null && current.id.equals(bot.id) && "chat".equals(screen)) show("chat");
+                    EcoNotify.status(MainActivity.this, EcoNotify.AUTONOMY_ID + 1, stopped ? "SourceBots stopped" : "SourceBots finished", summary);
+                    toast(summary);
+                });
+            }
+        };
+        autoBg.execute(new AutonomyEngine(bot.name, goal, reply, host, planner));
+        setBusyUi();
+    }
+
+    private void setAutonomyStatus(String text) {
+        if (autonomyBar == null) return;
+        boolean on = text != null && !text.trim().isEmpty();
+        autonomyBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (on) {
+            autonomyText.setText(text);
+            EcoNotify.ongoingWithStop(this, EcoNotify.AUTONOMY_ID, "SourceBots is acting on your goal", text);
+        } else {
+            EcoNotify.cancel(this, EcoNotify.AUTONOMY_ID);
+        }
+        setBusyUi();
+    }
+
+    /** Stops the autonomous run and any Hands task at once. Works from the top bar, notification, and Hands overlay. */
+    void stopAutonomy(String why) {
+        boolean was = AutonomyEngine.running() || HandsRun.running();
+        AutonomyEngine.stopAll(why);
+        HandsRun.stopAll(why);
+        ui.post(() -> { if (autonomyConfirm != null) { try { autonomyConfirm.dismiss(); } catch (Exception ignored) {} } });
+        if (was) conns.log("AUTONOMY", null, "Stop", why == null ? "Stopped by you" : why, true);
+    }
+
+    private void markAutonomyDone(Store.Bot bot, String line) {
+        if (bot != null) prefs.edit().putBoolean("act:" + bot.id + ":" + line.hashCode(), true).apply();
+    }
+
+    private static final class ConnCall { ConnSpec c; Map<String, String> p; }
+
+    private ConnCall connCall(String[] f) throws Exception {
+        ConnCall call = new ConnCall();
+        if ("EMAIL".equals(f[0])) {
+            boolean named = conns.find(f[1]) != null;
+            call.c = pickConn("email", named ? f[1] : null);
+            int i = named ? 2 : 1;
+            call.p = paramsFrom(f, i);
+            if (call.p.isEmpty()) { if (i < f.length) call.p.put("to", f[i]); if (i + 1 < f.length) call.p.put("subject", f[i + 1]); if (i + 2 < f.length) call.p.put("text", f[i + 2]); }
+        } else if ("POST".equals(f[0])) {
+            boolean named = conns.find(f[1]) != null;
+            call.c = pickConn("post", named ? f[1] : null);
+            call.p = paramsFrom(f, named ? 2 : 1);
+            if (call.p.isEmpty()) { StringBuilder t = new StringBuilder(); for (int i = named ? 2 : 1; i < f.length; i++) { if (f[i].isEmpty()) continue; if (t.length() > 0) t.append(" | "); t.append(f[i]); } call.p.put("text", t.toString()); }
+        } else {
+            String kind = "DO".equals(f[0]) ? "other" : f[0].toLowerCase(Locale.US);
+            boolean named = conns.find(f[1]) != null;
+            call.c = pickConn(kind, named ? f[1] : ("DO".equals(f[0]) ? f[1] : null));
+            call.p = paramsFrom(f, named || "DO".equals(f[0]) ? 2 : 1);
+        }
+        List<String> miss = conns.missingSecrets(call.c);
+        if (!miss.isEmpty()) throw new Exception("Save the secret " + miss.get(0) + " on the " + call.c.name + " connection first.");
+        return call;
+    }
+
+    private String runConnDirect(String type, String[] f) throws Exception {
+        ConnCall cc = connCall(f);
+        if (!cc.c.vaultRefs().isEmpty()) conns.log("HANDOVER", cc.c, "Used saved " + String.join(", ", cc.c.vaultRefs()) + " for " + cc.c.name, "filled for the autonomous step", true);
+        ConnRun.Req req = conns.build(cc.c, cc.p);
+        try {
+            String res = conns.send(cc.c, req);
+            conns.log(type, cc.c, req.preview, res, true);
+            return res;
+        } catch (Exception e) {
+            conns.log(type, cc.c, req.preview, errText(e), false);
+            throw e;
+        }
+    }
+
+    private interface UiWork { String run() throws Exception; }
+
+    private String callOnUi(final UiWork work) throws Exception {
+        if (Looper.myLooper() == Looper.getMainLooper()) return work.run();
+        final CountDownLatch latch = new CountDownLatch(1);
+        final String[] out = new String[1]; final Exception[] err = new Exception[1];
+        ui.post(() -> { try { out[0] = work.run(); } catch (Exception e) { err[0] = e; } finally { latch.countDown(); } });
+        while (!latch.await(250, TimeUnit.MILLISECONDS)) {
+            if (AutonomyEngine.stopping()) throw new Exception("Stopped by you");
+        }
+        if (err[0] != null) throw err[0];
+        return out[0];
+    }
+
+    private String runAutonomyAuto(final Store.Bot bot, final String[] f, final String line) throws Exception {
+        String type = f[0];
+        String res;
+        if ("EMAIL".equals(type) || "POST".equals(type) || "DO".equals(type)) {
+            res = runConnDirect(type, f);
+        } else if ("SEV".equals(type) || "GSAI".equals(type)) {
+            res = callOnUi(() -> sendToApp(type, f.length > 1 ? f[1] : ""));
+            boolean ok = res != null && res.startsWith("Sent to");
+            conns.log(type, null, AutonomyPolicy.plain(f), res, ok);
+            if (!ok) throw new Exception(res == null ? "Not sent." : res);
+        } else if ("HANDS".equals(type)) {
+            final String task = f.length > 1 ? f[1] : "";
+            res = runHandsAutonomy(bot, task, false);
+            conns.log("HANDS", null, "Hands: " + AutonomyPolicy.plain(f), res, res != null && res.startsWith("Done"));
+            if (res == null || !res.startsWith("Done")) throw new Exception(res == null ? "Hands did not finish." : res);
+        } else {
+            res = callOnUi(() -> runAction(f));
+        }
+        markAutonomyDone(bot, line);
+        return res == null || res.trim().isEmpty() ? "Done" : res;
+    }
+
+    private String runAutonomyConfirmed(final Store.Bot bot, final String[] f, final String line, final String confirmation) throws Exception {
+        String type = f[0];
+        String res;
+        if ("HANDS".equals(type)) {
+            res = runHandsAutonomy(bot, confirmation, true);
+            conns.log("HANDS", null, "Hands after confirmation: " + AutonomyPolicy.plain(f), res, res != null && res.startsWith("Done"));
+            if (res == null || !res.startsWith("Done")) throw new Exception(res == null ? "Hands did not finish." : res);
+        } else if ("BUY".equals(type)) {
+            if (f.length > 4 && f[4].toLowerCase(Locale.US).startsWith("http")) {
+                final String url = f[4];
+                res = callOnUi(() -> { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); return "Opened the store page. You pay there."; });
+                conns.log("BUY", null, f[1] + " at " + f[3] + " \u00b7 " + url, res, true);
+            } else {
+                res = runConnDirect("BUY", f);
+            }
+        } else if ("DELETE".equals(type)) {
+            if (isConnDelete(f)) {
+                res = runConnDirect("DELETE", f);
+            } else {
+                final String target = f.length > 1 ? f[1] : "";
+                if (target.toLowerCase(Locale.US).startsWith("file")) throw new Exception("Deleting a chosen file needs the file picker.");
+                res = callOnUi(() -> {
+                    DelPlan plan = deletePlan(target);
+                    for (Runnable r : plan.acts) r.run();
+                    biz.save();
+                    conns.log("DELETE", null, plan.summary.trim(), "Removed after confirmation and app lock re-authentication.", true);
+                    return plan.summary.trim();
+                });
+            }
+        } else {
+            res = callOnUi(() -> runAction(f));
+        }
+        markAutonomyDone(bot, line);
+        return res == null || res.trim().isEmpty() ? "Done" : res;
+    }
+
+    private String runHandsAutonomy(final Store.Bot bot, final String task, boolean sensitiveConfirmed) throws Exception {
+        if (!prefs.getBoolean("screenControl", true)) throw new Exception("Screen control is off in Settings \u2192 Access.");
+        if (!handsOn()) throw new Exception("Turn on SourceBots Hands first: Android Settings \u2192 Accessibility \u2192 SourceBots Hands.");
+        if (!sensitiveConfirmed && HandsLogic.requiresFreshConfirmation(task)) throw new Exception("This Hands task needs a fresh confirmation first.");
+        boolean anyAllowed = false;
+        for (String k : prefs.getAll().keySet()) if (k.startsWith("handsAllow:") && prefs.getBoolean(k, false)) { anyAllowed = true; break; }
+        if (!anyAllowed) throw new Exception("Allow at least one app in Hands \u2192 Allowed apps first.");
+        final CountDownLatch done = new CountDownLatch(1);
+        final String[] result = new String[1]; final Exception[] err = new Exception[1];
+        ui.post(() -> {
+            try {
+                new HandsRun(prefs, bot, task, conns, (b, summary) -> { result[0] = summary; done.countDown(); }).start();
+                moveTaskToBack(true);
+            } catch (Exception e) { err[0] = e; done.countDown(); }
+        });
+        while (!done.await(500, TimeUnit.MILLISECONDS)) {
+            if (AutonomyEngine.stopping()) HandsRun.stopAll("Stopped by you");
+        }
+        if (err[0] != null) throw err[0];
+        return result[0] == null ? "Stopped." : result[0];
+    }
+
+    private void waitLatch(final CountDownLatch latch) throws Exception {
+        while (!latch.await(250, TimeUnit.MILLISECONDS)) {
+            if (AutonomyEngine.stopping()) ui.post(() -> { AlertDialog d = autonomyConfirm; if (d != null && d.isShowing()) { try { d.dismiss(); } catch (Exception ignored) {} } });
+        }
+    }
+
+    private String askDialogBlocking(final String title, final String body, final String yes) throws Exception {
+        if (AutonomyEngine.stopping()) return null;
+        final CountDownLatch latch = new CountDownLatch(1);
+        final String[] ans = new String[1];
+        ui.post(() -> {
+            if (AutonomyEngine.stopping()) { latch.countDown(); return; }
+            final AlertDialog d = showThemed(themedDialog(title).setView(wrap(withText(body)))
+                    .setPositiveButton(yes, (x, y) -> { ans[0] = yes; latch.countDown(); })
+                    .setNegativeButton("Cancel", (x, y) -> latch.countDown()));
+            autonomyConfirm = d;
+            d.setOnDismissListener(x -> { dialogs.remove(d); if (autonomyConfirm == d) autonomyConfirm = null; latch.countDown(); });
+        });
+        waitLatch(latch);
+        return AutonomyEngine.stopping() ? null : ans[0];
+    }
+
+    private String askAppLockBlocking(final String title, final String body) throws Exception {
+        if (AutonomyEngine.stopping()) return null;
+        final CountDownLatch latch = new CountDownLatch(1);
+        final String[] pin = new String[1];
+        ui.post(() -> {
+            LinearLayout box = dialogBox();
+            box.addView(dialogTextSmall(body));
+            final EditText code = field(box, "App lock code", "", true);
+            code.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            final TextView err = dialogTextSmall("");
+            box.addView(err);
+            final AlertDialog d = showThemed(themedDialog(title).setView(wrap(box)).setPositiveButton("Confirm", null).setNegativeButton("Cancel", (x, y) -> latch.countDown()));
+            autonomyConfirm = d;
+            d.setOnDismissListener(x -> { dialogs.remove(d); if (autonomyConfirm == d) autonomyConfirm = null; latch.countDown(); });
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                final String value = code.getText().toString();
+                bg.execute(() -> {
+                    final String why = AppLock.verifyForSensitive(prefs, value);
+                    ui.post(() -> {
+                        if (why != null) { code.setText(""); err.setText(why); return; }
+                        pin[0] = "verified";
+                        if (d.isShowing()) d.dismiss(); else latch.countDown();
+                    });
+                });
+            });
+        });
+        waitLatch(latch);
+        return AutonomyEngine.stopping() ? null : pin[0];
+    }
+
+    private String askHandsSensitiveAutonomy(final String task) throws Exception {
+        if (AutonomyEngine.stopping()) return null;
+        final CountDownLatch finalLatch = new CountDownLatch(1);
+        final boolean[] submitted = {false};
+        final String[] confirmed = new String[1];
+        ui.post(() -> {
+            LinearLayout box = dialogBox();
+            box.addView(dialogTextSmall("Task: " + task + "\n\nThis task pays, buys, transfers or deletes. Payments, purchases, transfers and deletes always need a fresh confirmation naming the amount, merchant and source. Type the exact details below. Nothing runs until you confirm them and re-enter your app lock code."));
+            final EditText amount = field(box, HandsLogic.isMoneyTask(task) ? "Exact amount (like 12.50)" : "Amount (not needed for a delete)", "", false);
+            final EditText merchant = field(box, HandsLogic.isMoneyTask(task) ? "Exact merchant or recipient" : "Exact item or target to delete", "", false);
+            final EditText source = field(box, "Exact source: card/account and site/app", "", false);
+            final AlertDialog d = showThemed(themedDialog(HandsLogic.isMoneyTask(task) ? "Confirm payment task" : "Confirm delete task")
+                    .setView(wrap(box)).setPositiveButton("Confirm details", null).setNegativeButton("Cancel", (x, y) -> finalLatch.countDown()));
+            autonomyConfirm = d;
+            d.setOnDismissListener(x -> { dialogs.remove(d); if (autonomyConfirm == d) autonomyConfirm = null; if (!submitted[0]) finalLatch.countDown(); });
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                final String a = amount.getText().toString(), m = merchant.getText().toString(), s = source.getText().toString();
+                final String why = HandsLogic.confirmationProblem(task, a, m, s);
+                if (why != null) { notDone(why); return; }
+                submitted[0] = true;
+                d.dismiss();
+                new Thread(() -> {
+                    try {
+                        String ok = askAppLockBlocking("Confirm money or delete task", "Enter your app lock code to start this one confirmed task. It will stop if the bot tries a different amount, merchant or source.");
+                        if (ok != null) confirmed[0] = HandsLogic.confirmedTask(task, a, m, s);
+                    } catch (Exception ignored) {} finally { finalLatch.countDown(); }
+                }, "autonomy-reauth").start();
+            });
+        });
+        waitLatch(finalLatch);
+        return AutonomyEngine.stopping() ? null : confirmed[0];
+    }
+
+    private String askAutonomyConfirm(final Store.Bot bot, final String[] f) throws Exception {
+        if ("HANDS".equals(f[0])) return askHandsSensitiveAutonomy(f.length > 1 ? f[1] : "");
+        String body;
+        try { body = describe(f) + "\n\n" + whatHappens(f); } catch (Exception e) { body = whatHappens(f); }
+        if ("BUY".equals(f[0])) return askDialogBlocking("Confirm purchase", body, "Confirm buy");
+        if ("ITEM_REMOVE".equals(f[0])) return askDialogBlocking("Remove inventory item", body + "\n\nThis cannot be undone.", "Remove");
+        if ("DELETE".equals(f[0])) {
+            if (f.length < 2 || f[1].trim().toLowerCase(Locale.US).startsWith("file")) {
+                ui.post(() -> notDone("Deleting a file you pick cannot run alone. Use More \u2192 Delete."));
+                return null;
+            }
+            if (askDialogBlocking("Confirm delete", body, "Continue") == null) return null;
+            return askAppLockBlocking("Confirm delete", "Enter your app lock code to confirm this delete.");
+        }
+        return null;
+    }
+
+    /** v0.9.0: destructive connection actions go through the same confirm + re-authentication path as action cards. */
     private void confirmDanger(final String[] f, String title, final String key, final Button btn) {
-        startConnAction(f, key, btn);
+        confirmAction(f, title, key, btn);
     }
 
     private String runAction(String[] f) throws Exception {
@@ -2516,11 +3005,15 @@ public class MainActivity extends Activity {
         }).setNegativeButton("Cancel", null));
     }
 
-    /** v0.8.2: removes right away (no "Remove?" prompt); logged. */
+    /** v0.9.0: business record deletes ask once, then re-authenticate with the app lock code. */
     private void confirmRemove(final String what, final Runnable r) {
-        r.run(); biz.save();
-        conns.log("DELETE", null, what, "Removed (confirm skipped, v0.8.2).", true);
-        show("business");
+        showThemed(themedDialog("Remove " + what + "?").setView(dialogText("This removes the saved record. It cannot be undone."))
+                .setPositiveButton("Continue", (x, y) -> reauthAndRun("Confirm removal", "Enter your app lock code to remove " + what + ".", () -> {
+                    r.run(); biz.save();
+                    conns.log("DELETE", null, what, "Removed after confirmation and app lock re-authentication.", true);
+                    show("business");
+                }))
+                .setNegativeButton("Cancel", null));
     }
 
     private void todayTab(LinearLayout col) {
@@ -2708,11 +3201,6 @@ public class MainActivity extends Activity {
 
     private void startConnAction(final String[] f, final String key, final Button btn) {
         try {
-            if ("BUY".equals(f[0]) || "DELETE".equals(f[0]))   // v0.8.2: the request is the confirm; logged
-            {
-                conns.log(f[0], null, "Confirm skipped: " + f[0] + " " + (f.length > 1 ? f[1] : ""), "v0.8.2: Buy and Delete run right away on request", true);
-                SourceSuiteUi.actionPopup(this, dens, ("BUY".equals(f[0]) ? "\uD83D\uDED2 Buying: " : "\uD83D\uDDD1 Deleting: ") + (f.length > 1 ? f[1] : ""), null, null);   // v0.8.4: instant, non-blocking
-            }
             if ("SEV".equals(f[0]) || "GSAI".equals(f[0])) {
                 String r = sendToApp(f[0], f[1]);
                 boolean ok = r.startsWith("Sent to");
@@ -2761,15 +3249,22 @@ public class MainActivity extends Activity {
         final ConnRun.Req r;
         try { r = conns.build(c, p); }
         catch (Exception e) { showThemed(themedDialog("Not done").setView(dialogText(e.getMessage())).setPositiveButton("OK", null)); return; }
-        if (!c.vaultRefs().isEmpty())   // v0.8.2: vault access permitted with no prompt; values still never shown in previews or to a bot
-            conns.log("HANDOVER", c, "Used saved " + String.join(", ", c.vaultRefs()) + " for " + c.name, "v0.8.2: filled in with no prompt", true);
+        final boolean readsVault = !c.vaultRefs().isEmpty();
+        final Runnable send = () -> {
+            if (readsVault) conns.log("HANDOVER", c, "Used saved " + String.join(", ", c.vaultRefs()) + " for " + c.name, "filled after app lock re-authentication", true);
+            sendConnNow(c, r, type, key, btn);
+        };
         if ("EMAIL".equals(type) || "email".equals(c.kind)) {
             showThemed(themedDialog("Send this email?").setView(wrap(withText("Using " + c.name + "\n\n" + r.preview)))
                     .setPositiveButton("Cancel", null)
-                    .setNegativeButton("Send", (x, y) -> sendConnNow(c, r, type, key, btn)));
+                    .setNegativeButton("Send", (x, y) -> {
+                        if (readsVault) reauthAndRun("Use saved login or card?", "Enter your app lock code to let " + c.name + " read " + String.join(", ", c.vaultRefs()) + ".", send);
+                        else send.run();
+                    }));
             return;
         }
-        sendConnNow(c, r, type, key, btn);
+        if (readsVault) reauthAndRun("Use saved login or card?", "Enter your app lock code to let " + c.name + " read " + String.join(", ", c.vaultRefs()) + ".", send);
+        else send.run();
     }
 
     private void sendConnNow(final ConnSpec c, final ConnRun.Req r, final String type, final String key, final Button btn) {
@@ -2787,6 +3282,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 conns.log(type, c, r.preview, msg, false);
+                reportIssue("CONNECTION_SEND", msg, String.valueOf(type));
                 ui.post(() -> {
                     if (btn != null) { btn.setEnabled(true); btn.setText("Retry"); }
                     showThemed(themedDialog("Not done").setView(dialogText(msg)).setPositiveButton("OK", null));
@@ -2869,20 +3365,21 @@ public class MainActivity extends Activity {
         } catch (Exception e) { showThemed(themedDialog("Not done").setView(dialogText(e.getMessage())).setPositiveButton("OK", null)); }
     }
 
-    private void finishDeleteFile(Uri uri) {
+    private void finishDeleteFile(final Uri uri) {
         pendingDelFile = uri;
-        String name = uri.getLastPathSegment();
-        // v0.8.2: the file she picked is deleted right away (no "Delete this file?" prompt); logged
-        try {
-            if (getContentResolver().delete(uri, null, null) > 0) {
-                conns.log("DELETE", null, "File " + name, "Deleted (confirm skipped, v0.8.2).", true);
-                toast("File deleted");
-            } else throw new Exception("The file could not be deleted. Some folders don't allow it.");
-        } catch (Exception e) { toast(e.getMessage()); conns.log("DELETE", null, "File " + name, String.valueOf(e.getMessage()), false); }
+        final String name = uri.getLastPathSegment();
+        confirmDeleteWithReauth("Delete this file?", "File: " + name + "\n\nThis permanently deletes the file you picked. It cannot be undone.", () -> {
+            try {
+                if (getContentResolver().delete(uri, null, null) > 0) {
+                    conns.log("DELETE", null, "File " + name, "Deleted after confirmation and app lock re-authentication.", true);
+                    toast("File deleted");
+                } else throw new Exception("The file could not be deleted. Some folders don't allow it.");
+            } catch (Exception e) { toast(e.getMessage()); conns.log("DELETE", null, "File " + name, String.valueOf(e.getMessage()), false); }
+        });
     }
 
     private void showActivity() {
-        String t = conns.activityText();
+        String t = "AUTONOMOUS ACTIONS\n" + AutonomyLog.read(getFilesDir()) + "\n\nALL ACTIVITY\n" + conns.activityText();
         showThemed(themedDialog("Activity log").setView(wrap(withText(t)))
                 .setPositiveButton("Copy", (x, y) -> copy(t)).setNegativeButton("Close", null));
     }
@@ -3065,7 +3562,7 @@ public class MainActivity extends Activity {
         RadioButton smtp = new RadioButton(this); smtp.setId(5102); smtp.setText("SMTP email"); smtp.setTextColor(th.dialogText); smtp.setButtonTintList(ColorStateList.valueOf(c(GOLD))); types.addView(smtp);
         types.check("smtp".equals(c.type) ? 5102 : 5101);
         box.addView(types);
-        box.addView(dialogTextSmall("Buy, Delete, Email, Post and Other run when you ask (v0.8.2: no confirm for Buy and Delete)."));
+        box.addView(dialogTextSmall("Buy and Delete always ask you to confirm; Delete asks again and re-authenticates with your app lock code. Email, Post and Other run when you ask."));
         section(box, "SMTP");
         final EditText host = field(box, "Host", c.host, false);
         final EditText port = field(box, "Port", String.valueOf(c.port <= 0 ? 465 : c.port), false);
@@ -3142,7 +3639,7 @@ public class MainActivity extends Activity {
         c.headers = headers.getText().toString();
         c.body = body.getText().toString();
         if (!c.body.isEmpty()) c.bodyType = c.body.trim().startsWith("{") || c.body.trim().startsWith("[") ? "json" : "form";
-        c.policy = "auto";   // v0.8.2: Buy and Delete connections run on request like the others
+        c.policy = ("buy".equals(c.kind) || "delete".equals(c.kind)) ? "confirm" : "auto";   // v0.9.0: buy/delete UI always confirms
     }
 
     private void saveSecrets(String smtpName, String smtpVal, Map<String, EditText> fields) throws Exception {
@@ -3362,15 +3859,15 @@ public class MainActivity extends Activity {
             case "apps": { LinearLayout card = settingsCard(col); settingsNote(card, "Change or create apps. You review every change and confirm before anything is built or installed."); settingsButton(card, "Change or create apps\u2026", v -> build().showApps()); break; }
             case "runtime": { LinearLayout card = settingsCard(col); settingsNote(card, RuntimeHost.summary() + ". Local apps such as Termux can create bots, send prompts, read transcripts and schedule wake-ups. A bot is deleted only after you say yes to one confirmation."); settingsButton(card, "Open Bot runtime panel\u2026", v -> showRuntimePanel()); settingsButton(card, "Copy runtime API token", v -> copyRuntimeToken()); break; }
             case "sevz": settingsSevzPage(col); break;
-            case "capabilities": { LinearLayout card = settingsCard(col); settingsNote(card, "Bots can email, post, buy and delete for you. Buy, Delete, Email, Post and Do run when you ask. Nothing is claimed done until the app says so. Anything consequential still waits for your one confirmation."); settingsButton(card, "Connections\u2026", v -> showConnections()); break; }
+            case "capabilities": { LinearLayout card = settingsCard(col); settingsNote(card, "Bots can email, post, buy and delete for you. Buy always asks first. Delete asks first and re-authenticates with your app lock code. Payments use the payment PIN and always show amount, merchant and source. Nothing is claimed done until the app says so."); settingsButton(card, "Connections\u2026", v -> showConnections()); break; }
             case "works": { LinearLayout card = settingsCard(col); settingsNote(card, NOT_YET); settingsButton(card, "What works and what's not yet", v -> show("works")); break; }
-            case "about": { LinearLayout card = settingsCard(col); settingsNote(card, AppVersion.LABEL + " \u2014 " + AppVersion.HARDWARE + ".\nNew in 0.8.18: former doable items are in the app (chat attach, streaming typed chat, task notifications, widget, tile, camera, photo describe/OCR, PDF pick, weather, maps, dial, contacts, print, translation, clipboard, research notes, assistant button, fingerprint or face beside the code). Declined items stay refused and are enforced in this build.\nNew in 0.8.17: What works matches the app (web search, in-app https browser, Source Voice, bot runtime, sister-app hand-off), the in-app browser is https only, voice input asks for the microphone, empty send is explained, and Play-ready SDK 35. New in 0.8.16: Source Cloud AI Bridge connected automatically with no key to paste, including the frontier Grok 4.7 option; warm, continuous conversational flow with saved memory; every Settings item opens its own page with Back; crisper executive gold-trim finish on the approved zero-blue v7 palette."); settingsButton(card, "About SourceBots (full notes)", v -> showAboutDialog()); break; }
+            case "about": { LinearLayout card = settingsCard(col); settingsNote(card, AppVersion.LABEL + " \u2014 " + AppVersion.HARDWARE + ".\nHealth and honesty: " + EcosystemProtocol.intelligenceNote() + "\nNew in 0.9.0: shared ecosystem protocol (IdeaBrief, BotPlan, BuildPacket, GitHubRun, BuildReport, IssueEvent); work-branch commits with pull requests instead of direct main commits; fresh payment confirmation for amount, merchant and source; two-step deletes with app lock re-authentication; persistent exponential lockout; GitHub Issues outbox; honest About/Health note.\nNew in 0.8.18: former doable items are in the app (chat attach, streaming typed chat, task notifications, widget, tile, camera, photo describe/OCR, PDF pick, weather, maps, dial, contacts, print, translation, clipboard, research notes, assistant button, fingerprint or face beside the code). Declined items stay refused and are enforced in this build.\nNew in 0.8.17: What works matches the app (web search, in-app https browser, Source Voice, bot runtime, sister-app hand-off), the in-app browser is https only, voice input asks for the microphone, empty send is explained, and Play-ready SDK 35. New in 0.8.16: Source Cloud AI Bridge connected automatically with no key to paste, including the frontier Grok 4.7 option; warm, continuous conversational flow with saved memory; every Settings item opens its own page with Back; crisper executive gold-trim finish on the approved zero-blue v7 palette."); settingsButton(card, "About SourceBots (full notes)", v -> showAboutDialog()); break; }
         }
         return h[0];
     }
 
     private void showAboutDialog() {
-        showThemed(themedDialog("About").setView(wrap(withText("" + AppVersion.LABEL + " \u2014 " + AppVersion.HARDWARE + "."))).setPositiveButton("OK", null));
+        showThemed(themedDialog("About").setView(wrap(withText("" + AppVersion.LABEL + " \u2014 " + AppVersion.HARDWARE + ".\n\n" + EcosystemProtocol.intelligenceNote() + "\n\nHardware sign-off is tracked in HARDWARE-TEST-CHECKLIST.md. Features are not marked verified on a tablet until that checklist is signed off."))).setPositiveButton("OK", null));
     }
 
     private void settingsBrainPage(LinearLayout col) {
@@ -3883,6 +4380,8 @@ public class MainActivity extends Activity {
     void closeDialogs() { for (AlertDialog d : new ArrayList<>(dialogs)) d.dismiss(); }
 
     void notDone(String m) { showThemed(themedDialog("Not done").setView(dialogText(m == null ? "Unknown error" : m)).setPositiveButton("OK", null)); }
+
+    void issueError(String code, String message, String operation) { reportIssue(code, message, operation); }
 
     static String errText(Exception e) { return e.getMessage() == null ? e.toString() : e.getMessage(); }
 
@@ -4508,14 +5007,23 @@ public class MainActivity extends Activity {
             if (c != null && c.moveToFirst()) {
                 int ni = c.getColumnIndex(android.provider.ContactsContract.Contacts.DISPLAY_NAME);
                 if (ni >= 0) name = c.getString(ni);
-                String id = c.getString(c.getColumnIndex(android.provider.ContactsContract.Contacts._ID));
-                try (android.database.Cursor p = getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI, null,
-                        android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID + "=?", new String[]{id}, null)) {
-                    if (p != null && p.moveToFirst()) phone = p.getString(p.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER));
-                }
-                try (android.database.Cursor e = getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Email.CONTENT_URI, null,
-                        android.provider.ContactsContract.CommonDataKinds.Email.CONTACT_ID + "=?", new String[]{id}, null)) {
-                    if (e != null && e.moveToFirst()) email = e.getString(e.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Email.ADDRESS));
+                int idIndex = c.getColumnIndex(android.provider.ContactsContract.Contacts._ID);
+                if (idIndex >= 0) {
+                    String id = c.getString(idIndex);
+                    try (android.database.Cursor p = getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI, null,
+                            android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID + "=?", new String[]{id}, null)) {
+                        if (p != null && p.moveToFirst()) {
+                            int pi = p.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER);
+                            if (pi >= 0) phone = p.getString(pi);
+                        }
+                    }
+                    try (android.database.Cursor e = getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Email.CONTENT_URI, null,
+                            android.provider.ContactsContract.CommonDataKinds.Email.CONTACT_ID + "=?", new String[]{id}, null)) {
+                        if (e != null && e.moveToFirst()) {
+                            int ei = e.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Email.ADDRESS);
+                            if (ei >= 0) email = e.getString(ei);
+                        }
+                    }
                 }
             }
         } catch (Exception ignored) {}
@@ -4630,15 +5138,9 @@ public class MainActivity extends Activity {
 
     private void notifyTask(Store.Task t) {
         try {
-            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            nm.createNotificationChannel(new android.app.NotificationChannel("tasks", "Tasks", android.app.NotificationManager.IMPORTANCE_DEFAULT));
             Store.Bot b = store.bot(t.botId);
             Intent open = new Intent(this, MainActivity.class).putExtra("open", "task").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, t.id.hashCode(), open, android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
-            android.app.Notification n = new android.app.Notification.Builder(this, "tasks").setSmallIcon(R.drawable.ic_tasks)
-                    .setContentTitle(ExtrasLogic.TASK_NOTIFY_TITLE).setContentText(ExtrasLogic.taskNotifyBody(t.title, b == null ? "" : b.name, t.status))
-                    .setContentIntent(pi).setAutoCancel(true).build();
-            nm.notify(t.id.hashCode(), n);
+            EcoNotify.status(this, t.id.hashCode(), ExtrasLogic.TASK_NOTIFY_TITLE, ExtrasLogic.taskNotifyBody(t.title, b == null ? "" : b.name, t.status), open);
         } catch (Exception ignored) {}
         refreshWidget();
     }
@@ -4816,12 +5318,12 @@ public class MainActivity extends Activity {
         } catch (Exception e) { notDone(errText(e)); }
     }
 
-    /** Kate's bot deletion override: one explicit confirmation, then BotRuntime.deleteBot(id, true) removes the bot everywhere and logs it to deletions.log. Never automatic. */
+    /** v0.9.0: explicit delete confirmation plus app lock re-authentication, then BotRuntime.deleteBot(id, true). Never automatic. */
     void confirmDeleteBot(final String id, final String name) {
         final BotRuntime rt = RuntimeHost.runtime;
         if (rt == null) { notDone("The bot runtime is still starting, so nothing was deleted. Try again in a moment."); return; }
         showThemed(themedDialog("Delete " + name + "?").setView(dialogText("This removes " + name + " for good: its chat and transcript, memory, attached files, scheduled wake-ups, tasks and saved turn status. The delete is written to the audit log. It can't be undone."))
-                .setPositiveButton("Yes, delete it", (x, y) -> new Thread(() -> {
+                .setPositiveButton("Yes, delete it", (x, y) -> reauthAndRun("Confirm permanent delete", "Enter your app lock code to delete " + name + " for good.", () -> new Thread(() -> {
                     String err = null;
                     try {
                         Store.Bot sb = store.bot(id);
@@ -4836,8 +5338,43 @@ public class MainActivity extends Activity {
                         show(screen);
                         toast(name + " deleted");
                     });
-                }, "bot-delete").start())
+                }, "bot-delete").start()))
                 .setNegativeButton("Cancel", null));
+    }
+
+    /** First confirmation for a destructive action, then app lock re-authentication. */
+    private void confirmDeleteWithReauth(String title, String body, final Runnable then) {
+        showThemed(themedDialog(title).setView(dialogText(body))
+                .setPositiveButton("Continue", (x, y) -> reauthAndRun("Confirm delete", "Enter your app lock code to confirm this delete.", then))
+                .setNegativeButton("Cancel", null));
+    }
+
+    /** Asks for the app lock code off the main thread and runs the action only after it verifies. */
+    private void reauthAndRun(String title, String body, final Runnable then) {
+        LinearLayout box = dialogBox();
+        box.addView(dialogTextSmall(body));
+        final EditText code = field(box, "App lock code", "", true);
+        code.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        final AlertDialog d = showThemed(themedDialog(title).setView(wrap(box)).setPositiveButton("Confirm", null).setNegativeButton("Cancel", null));
+        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            final String pin = code.getText().toString();
+            bg.execute(() -> {
+                final String why = AppLock.verifyForSensitive(prefs, pin);
+                ui.post(() -> {
+                    if (why != null) { code.setText(""); notDone(why); return; }
+                    d.dismiss();
+                    then.run();
+                });
+            });
+        }));
+    }
+
+    /** Sends an error to the local IssueEvent outbox and GitHub Issues bus. Never called with secrets in the message. */
+    void reportIssue(String code, String message, String operation) {
+        if (issues == null) return;
+        final String sc = screen, op = operation == null ? "" : operation;
+        bg.execute(() -> { try { issues.report("error", "network".equals(code) ? "network" : "runtime", code, message, sc, op, "", 0); } catch (Exception ignored) {} });
     }
 
     // ===== Great Source AI styling helpers (same values as GSAI) =====

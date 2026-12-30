@@ -131,7 +131,7 @@ public final class HandsService extends AccessibilityService {
             GradientDrawable sg = new GradientDrawable(); sg.setColor(Color.parseColor("#C62828")); sg.setCornerRadius(14 * d);
             stop.setBackground(sg);
             stop.setContentDescription("Stop SourceBots Hands now");
-            stop.setOnClickListener(v -> HandsRun.stopAll("Stopped by you"));
+            stop.setOnClickListener(v -> { HandsRun.stopAll("Stopped by you"); AutonomyEngine.stopAll("Stopped by you"); });
             overlay.addView(stop, new LinearLayout.LayoutParams((int) (84 * d), (int) (44 * d)));
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);

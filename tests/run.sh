@@ -95,4 +95,24 @@ j -cp "$UT:$JSON" app/src/main/java/com/sourcebots/app/AppVersion.java app/src/m
 rj com.sourcebots.app.V0817ProductionTest
 rj com.sourcebots.app.V0818ExtrasTest
 
+# v0.9.0 ecosystem protocol, issue bus, branch policy and lock policy
+j -cp "$UT:$JSON" app/src/main/java/com/sourcebots/app/EcosystemProtocol.java app/src/main/java/com/sourcebots/app/GitHubBranchPolicy.java app/src/main/java/com/sourcebots/app/ConversationThreads.java tests/EcosystemProtocolTest.java
+rj com.sourcebots.app.EcosystemProtocolTest
+
+j -cp "$UT:$JSON" app/src/main/java/com/sourcebots/app/EcoIssueEvent.java app/src/main/java/com/sourcebots/app/EcoIssueOutbox.java tests/EcoIssueBusTest.java
+rj com.sourcebots.app.EcoIssueBusTest
+
+j -cp "$JSON" app/src/main/java/com/sourcebots/app/GitHubBranchPolicy.java tests/GitHubBranchPolicyTest.java
+java -cp "$UT:$JSON" com.sourcebots.app.GitHubBranchPolicyTest
+
+j app/src/main/java/com/sourcebots/app/PayLogic.java app/src/main/java/com/sourcebots/app/LockPolicy.java tests/LockPolicyTest.java
+r com.sourcebots.app.LockPolicyTest
+
+j -cp "$UT:$JSON" tests/SourceBotsV090Test.java
+rj com.sourcebots.app.SourceBotsV090Test
+
+# v0.9.1 autonomous operation: safe steps run alone, money/delete ask, log + Stop
+j -cp "$UT:$JSON" app/src/main/java/com/sourcebots/app/Actions.java app/src/main/java/com/sourcebots/app/HelperLogic.java app/src/main/java/com/sourcebots/app/HandsLogic.java app/src/main/java/com/sourcebots/app/AutonomyPolicy.java app/src/main/java/com/sourcebots/app/AutonomyEngine.java app/src/main/java/com/sourcebots/app/AutonomyLog.java tests/AutonomyTest.java
+rj com.sourcebots.app.AutonomyTest
+
 echo "ALL JVM TESTS PASSED"

@@ -13,10 +13,9 @@ import javax.crypto.spec.PBEKeySpec;
 
 /**
  * v0.7.7: rules for recurring payments. Pure Java so it can be unit-tested.
- * v0.8.2: payments are permitted with no blocks (no PIN-confirm hold, no merchant/address stops); see check().
+ * v0.9.0: every payment needs a fresh confirmation of amount, merchant, and source (connection host), even when a rule was approved before.
  * The payment PIN is kept only as a salted PBKDF2 hash. Five wrong PINs lock payments for 30 minutes.
- * A payment runs by itself only for a rule she created and confirmed with the PIN, to that rule's one merchant, at or under its cap.
- * Anything else, and any verification (2FA / one-time code) step, stops and waits for her tap.
+ * A scheduled rule stops and waits for the operator's tap; no rule pays by itself. A verification step also waits for her.
  */
 final class PayLogic {
     private PayLogic() {}
@@ -136,13 +135,27 @@ final class PayLogic {
         return e < 0 ? u : u.substring(0, e);
     }
 
-    /** null when this run may go ahead by itself; otherwise why it stops and waits for her tap. byTap: she pressed Pay now with her PIN. */
+    /** Plain confirmation text shown before the payment PIN is asked. Always names amount, merchant, and source. */
+    static String freshConfirmationText(Rule r, String merchant, String sourceHost) {
+        long amount = r == null ? 0 : r.amountCents;
+        return "Confirm this payment before it runs:\nAmount: " + money(amount)
+                + "\nMerchant: " + (merchant == null ? "" : merchant)
+                + "\nSource: " + (sourceHost == null || sourceHost.isEmpty() ? "unknown" : sourceHost)
+                + "\nRule: " + (r == null ? "" : describe(r));
+    }
+
+    /** null when this confirmed run may go ahead; otherwise why it stops and waits for her tap. byTap: she entered the payment PIN after seeing the fresh confirmation. */
     static String check(Rule r, String merchant, String kind, String host, long amountCents, boolean byTap) {
-        // v0.8.2: payments are permitted with no blocks. No PIN-confirm requirement, no waiting-for-tap hold,
-        // no merchant / Buy-kind / changed-address stops. Only a missing rule, a non-amount, or a rule she paused herself stops it.
         if (r == null) return "There is no payment rule for this.";
-        if (!byTap && PAUSED.equals(r.status)) return "This rule is paused.";
+        if (PAUSED.equals(r.status)) return "This rule is paused.";
         if (amountCents <= 0) return "The amount isn't valid.";
+        if (r.capCents > 0 && amountCents > r.capCents) return "The amount is over the rule's cap.";
+        if (!byTap) return freshConfirmationText(r, merchant, host) + "\n\nA scheduled payment never runs by itself. Tap Pay now and enter the payment PIN.";
+        if (merchant == null || merchant.trim().isEmpty() || !merchant.equalsIgnoreCase(r.merchant))
+            return "The merchant no longer matches this rule. Review the rule before paying.";
+        if (host == null || host.trim().isEmpty() || !host.equalsIgnoreCase(r.host))
+            return "The connection address changed. Review and confirm a new rule before paying.";
+        if (kind != null && !"buy".equals(kind)) return "This connection is not a Buy connection.";
         return null;
     }
 

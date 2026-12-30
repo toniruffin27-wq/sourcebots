@@ -24,6 +24,14 @@ public class HandsLogicTest {
         eq(HandsLogic.refusePackage("com.android.chrome", false) != null, true, "not allowed");
         eq(HandsLogic.refusePackage("com.android.chrome", true), null, "allowed");
         eq(HandsLogic.refusePackage("com.paypal.android.p2pmobile", true) != null, true, "Hands refuses PayPal even if allowed");
+        eq(HandsLogic.requiresFreshConfirmation("buy coffee"), true, "money task needs fresh confirmation");
+        eq(HandsLogic.isMoneyTask("delete old files"), false, "delete is not a money task");
+        eq(HandsLogic.confirmationProblem("buy coffee", "", "Cafe", "Visa 4242") != null, true, "money task needs amount");
+        eq(HandsLogic.confirmationProblem("buy coffee", "4.50", "", "Visa 4242") != null, true, "money task needs merchant");
+        eq(HandsLogic.confirmationProblem("buy coffee", "4.50", "Cafe", "") != null, true, "money task needs source");
+        eq(HandsLogic.confirmationProblem("buy coffee", "4.50", "Cafe", "Visa 4242"), null, "complete money confirmation ok");
+        eq(HandsLogic.confirmationProblem("delete old files", "", "Download/old", "Files app"), null, "complete delete confirmation ok");
+        eq(HandsLogic.confirmedTask("buy coffee", "4.50", "Cafe", "Visa 4242").contains("Amount=4.50"), true, "confirmed detail names amount");
         System.out.println("HandsLogicTest PASS " + n + " checks");
     }
 }

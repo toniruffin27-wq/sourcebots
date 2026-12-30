@@ -25,17 +25,11 @@ public class ReminderReceiver extends BroadcastReceiver {
     }
 
     static void notify(Context ctx, Biz biz, JSONObject r) {
-        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        nm.createNotificationChannel(new NotificationChannel(CH, "Reminders", NotificationManager.IMPORTANCE_HIGH));
         // Always lands on SourceBots' lock first; the draft opens only after the right code.
         Intent open = new Intent(ctx, MainActivity.class).putExtra("reminder", r.optString("id"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent pi = PendingIntent.getActivity(ctx, r.optString("id").hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String body = r.optString("text").isEmpty() ? "Tap to open SourceBots" : "Tap, enter your code, and the draft opens: " + r.optString("text");
-        Notification n = new Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle(r.optString("title")).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body))
-                .setContentIntent(pi).setAutoCancel(true).build();
-        try { nm.notify(r.optString("id").hashCode(), n); } catch (SecurityException ignored) {}
+        EcoNotify.notify(ctx, EcoNotify.CH_ISSUES, r.optString("id").hashCode(), r.optString("title"), body, open);
     }
 
     static void schedule(Context ctx, JSONObject r) {
@@ -73,13 +67,8 @@ public class ReminderReceiver extends BroadcastReceiver {
     static void daily(Context ctx) {
         if (!ctx.getSharedPreferences("sourcebots", Context.MODE_PRIVATE).getBoolean("dailyReport", true)) return;
         String r = ConnRun.todayReport(ctx.getFilesDir(), false);
-        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        nm.createNotificationChannel(new NotificationChannel("daily", "Daily report", NotificationManager.IMPORTANCE_DEFAULT));
         Intent open = new Intent(ctx, MainActivity.class).putExtra("report", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent pi = PendingIntent.getActivity(ctx, 4243, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String first = r.split("\n")[0];
-        Notification n = new Notification.Builder(ctx, "daily").setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle("SourceBots today").setContentText(first).setContentIntent(pi).setAutoCancel(true).build();
-        try { nm.notify(4243, n); } catch (SecurityException ignored) {}
+        EcoNotify.notify(ctx, EcoNotify.CH_STATUS, 4243, "SourceBots today", first, open);
     }
 }

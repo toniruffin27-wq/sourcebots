@@ -5,7 +5,7 @@ public class FeatureList {
     public static final String BUILT = "built";
     public static final String DOABLE = "doable";
     public static final String DECLINED = "declined";
-    public static final String VERSION = "0.8.18";
+    public static final String VERSION = "0.9.0";
 
     public static final class Item {
         public final String name, status, api, note;
@@ -45,7 +45,10 @@ public class FeatureList {
             "Accessibility text only, never pictures. You turn the service on yourself in Android Settings."),
         i("Use the tablet for you (Hands)", BUILT,
             "AccessibilityService.performAction, dispatchGesture",
-            "Taps and types in apps you allow, with a STOP button. Buys, pays, posts or deletes only when the task says so, without asking again. Never types passwords."),
+            "Taps and types in apps you allow without asking each normal step, with a STOP button. Payments, purchases, transfers and deletes need a fresh operator confirmation naming amount, merchant and source. Never types passwords."),
+        i("Act on its own for a goal", BUILT,
+            "app background thread, Activity log, ongoing notification action, ACTION lines",
+            "When you give a bot a task or goal, it plans and carries out normal steps in the apps and accounts you allowed without asking each time. Every action is written to a plain Activity log. A STOP button stays in the app bar, the notification and the Hands overlay. It always asks before spending money or deleting data that is hard to undo."),
         i("Floating windows inside SourceBots", BUILT,
             "in-app views (no system overlay permission)",
             "Replies, references, pictures and pages in movable windows. They hide when the app locks."),
@@ -63,7 +66,7 @@ public class FeatureList {
             "Inbox and write, after you confirm Send. Uses a connection you saved."),
         i("Post, buy, delete, or call an API", BUILT,
             "INTERNET; encrypted app-private storage",
-            "Connections you add. Buy and delete run right away on request, like post. Secrets stay encrypted and are never shown to a brain."),
+            "Connections you add. Buy always asks first. Delete asks first and re-authenticates with the app lock code. Secrets stay encrypted and are never shown to a brain."),
         i("Draft an SMS, email or chat message in another app", BUILT,
             "Intent.ACTION_SENDTO (smsto:, mailto:), https://wa.me",
             "SourceBots fills the draft. You send it in the other app."),
@@ -84,7 +87,7 @@ public class FeatureList {
             "Checks the package and signing key. You tap Install, then Android asks again. Nothing installs by itself."),
         i("Change or create apps on your private GitHub", BUILT,
             "INTERNET (GitHub API and Actions)",
-            "The build happens on GitHub, not on this tablet. You tap Install when the file is ready."),
+            "The build happens on GitHub, not on this tablet. Changes commit to a bots/<task-id> work branch and open a pull request; you tap Install when the file is ready."),
         i("Termux commands", BUILT,
             "com.termux.permission.RUN_COMMAND",
             "One command after you confirm, including starting or stopping the tablet brain."),
@@ -99,10 +102,10 @@ public class FeatureList {
             "More \u2192 Rundown. A window listing only what was logged today (SourceBots' activity log, plus Sev's logs pulled through a Termux line you confirm), read aloud entry by entry with Play, Pause, Previous, Next and Stop. An empty day says Nothing was logged today."),
         i("Recurring payments with a PIN", BUILT,
             "PBKDF2WithHmacSHA256 (salted PIN hash), AlarmManager, NotificationManager, a Buy connection over INTERNET",
-            "One merchant per rule, weekly or monthly. Payments are permitted with no blocks or PIN prompts; only a 2FA step the merchant asks for waits for you. Not a certified payment system."),
+            "One merchant per rule, weekly or monthly. Every payment shows the amount, merchant and source and asks for the payment PIN before it runs; no rule pays by itself. A 2FA step the merchant asks for also waits for you. Not a certified payment system."),
         i("App lock", BUILT,
             "in-app lock; LockSession; unrestricted screenshots",
-            "The code is asked on a fresh start or when you tap Lock now. Home, app switch, screen timeout, DeX and Multi-Window never re-lock. Screenshots stay unrestricted. The Helper bubble hides while the lock is showing."),
+            "The code is asked on a fresh start or when you tap Lock now; deletes and key reads re-authenticate. Wrong tries and an exponential lockout survive restart. Home, app switch, screen timeout, DeX and Multi-Window never re-lock. Screenshots stay unrestricted. The Helper bubble hides while the lock is showing."),
         i("Tasks and business records", BUILT,
             "app-private storage",
             "Task lists, customers, stock, orders and money, kept on this tablet."),
@@ -231,7 +234,7 @@ public class FeatureList {
             "You tap Install, then Android's installer asks again."),
         i("Paying without a payment rule", DECLINED,
             "no Play Billing; payments run from a rule you set up",
-            "Bots can't create, change or run payment rules. A 2FA or one-time code the merchant asks for waits for you. Paid models are used only if you switch them on."),
+            "Bots can't create, change or run payment rules. Every payment needs a fresh amount, merchant and source confirmation plus the payment PIN. A 2FA or one-time code the merchant asks for waits for you. Paid models are used only if you switch them on."),
         i("Making up a summary of your day", DECLINED,
             "the Rundown reads only real log entries",
             "No AI-written recap: an entry appears only if it was logged, and a Sev line without a time is left out and counted."),

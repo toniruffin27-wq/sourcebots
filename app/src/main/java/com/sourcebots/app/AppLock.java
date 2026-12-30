@@ -54,14 +54,69 @@ final class AppLock extends FrameLayout {
     }
 
     static boolean check(SharedPreferences p, String pin) {
+        // v0.9.0: new codes use a PBKDF2 verifier encrypted with Android Keystore. Legacy salted SHA-256 stays readable so existing locks still open.
+        if (p.contains("sec:lockVerifier")) {
+            String verifier = KeyBox.getSecret(p, "lockVerifier");
+            return verifier != null && LockPolicy.checkPin(pin, verifier);
+        }
         String salt = p.getString("lockSalt", DEFAULT_SALT), h = p.getString("lockHash", DEFAULT_HASH);
         return MessageDigest.isEqual(hash(salt, pin).getBytes(StandardCharsets.UTF_8), h.getBytes(StandardCharsets.UTF_8));
     }
 
-    static void setPin(SharedPreferences p, String pin) {
-        byte[] s = new byte[16]; new SecureRandom().nextBytes(s);
-        String salt = Base64.encodeToString(s, Base64.NO_WRAP);
-        p.edit().putString("lockSalt", salt).putString("lockHash", hash(salt, pin)).putInt("lockFails", 0).putLong("lockUntil", 0).apply();
+    static boolean setPin(SharedPreferences p, String pin) {
+        try {
+            String verifier = LockPolicy.hashPin(pin);
+            KeyBox.putSecret(p, "lockVerifier", verifier);
+            p.edit().remove("lockSalt").remove("lockHash")
+                    .putInt("lockFails", 0).putInt("lockLockouts", 0).putLong("lockUntil", 0).putLong("lockLockedAt", 0).commit();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static LockPolicy.State readGuard(SharedPreferences p) {
+        LockPolicy.State s = new LockPolicy.State();
+        s.fails = p.getInt("lockFails", 0);
+        s.lockouts = p.getInt("lockLockouts", 0);
+        s.lockedUntil = p.getLong("lockUntil", 0);
+        s.lockedAt = p.getLong("lockLockedAt", 0);
+        if (s.lockedUntil > s.lockedAt && s.lockouts <= 0) s.lockouts = 1;
+        return s;
+    }
+
+    private static void writeGuard(SharedPreferences p, LockPolicy.State s) {
+        p.edit().putInt("lockFails", s.fails).putInt("lockLockouts", s.lockouts)
+                .putLong("lockUntil", s.lockedUntil).putLong("lockLockedAt", s.lockedAt).commit();
+    }
+
+    private LockPolicy.State loadGuard() { return readGuard(p); }
+
+    private void saveGuard(LockPolicy.State s) { writeGuard(p, s); }
+
+    private void clearGuard() {
+        LockPolicy.State s = loadGuard();
+        LockPolicy.onRight(s);
+        saveGuard(s);
+    }
+
+    /** Re-authentication before a delete or key read. Returns null on success, otherwise a plain reason. Updates the same persisted lockout as the lock screen. */
+    static String verifyForSensitive(SharedPreferences p, String pin) {
+        long now = System.currentTimeMillis();
+        LockPolicy.State s = readGuard(p);
+        long locked = LockPolicy.lockedFor(s, now);
+        writeGuard(p, s);
+        if (locked > 0) return "Too many wrong codes. Wait " + LockPolicy.waitText(locked) + ".";
+        if (check(p, pin)) {
+            LockPolicy.onRight(s);
+            writeGuard(p, s);
+            return null;
+        }
+        boolean hit = LockPolicy.onWrong(s, now);
+        writeGuard(p, s);
+        if (hit) return "Wrong code. Too many tries. Wait " + LockPolicy.waitText(LockPolicy.lockoutMs(s.lockouts)) + ".";
+        int left = LockPolicy.triesLeft(s);
+        return "Wrong code. " + left + (left == 1 ? " try" : " tries") + " left.";
     }
 
     AppLock(Context ctx, SharedPreferences prefs, float density, Typeface serif, Typeface script, Done done) {
@@ -204,7 +259,7 @@ final class AppLock extends FrameLayout {
                     .build();
             prompt.authenticate(new CancellationSignal(), getContext().getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                 @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
-                    p.edit().putInt("lockFails", 0).apply();
+                    clearGuard();
                     entry.setLength(0); render(); status.setText("");
                     done.unlocked();
                 }
@@ -236,14 +291,28 @@ final class AppLock extends FrameLayout {
         dots.setContentDescription(entry.length() + (entry.length() == 1 ? " digit entered" : " digits entered"));
     }
 
-    private boolean lockedOut() { return System.currentTimeMillis() < p.getLong("lockUntil", 0); }
+    private boolean lockedOut() {
+        LockPolicy.State s = loadGuard();
+        long left = LockPolicy.lockedFor(s, System.currentTimeMillis());
+        saveGuard(s);
+        return left > 0;
+    }
 
     private void tickLockout() {
-        if (!lockedOut()) { setPadEnabled(true); return; }
+        LockPolicy.State s = loadGuard();
+        long left = LockPolicy.lockedFor(s, System.currentTimeMillis());
+        saveGuard(s);
+        if (left <= 0) {
+            setPadEnabled(true);
+            return;
+        }
         setPadEnabled(false);
-        long left = (p.getLong("lockUntil", 0) - System.currentTimeMillis() + 999) / 1000;
-        status.setText("Too many wrong tries. Wait " + left + " seconds.");
-        ui.postDelayed(() -> { if (lockedOut()) tickLockout(); else { status.setText(""); setPadEnabled(true); announceForAccessibility("You can try again now"); } }, 1000);
+        status.setText("Too many wrong tries. Wait " + LockPolicy.waitText(left) + ".");
+        ui.postDelayed(() -> {
+            LockPolicy.State now = loadGuard();
+            if (LockPolicy.lockedFor(now, System.currentTimeMillis()) > 0) tickLockout();
+            else { status.setText(""); setPadEnabled(true); announceForAccessibility("You can try again now"); }
+        }, 1000);
     }
 
     private void setPadEnabled(boolean on) {
@@ -268,7 +337,7 @@ final class AppLock extends FrameLayout {
         int want = p.getInt("lockLen", 4);
         if (entry.length() < want) return;
         if (check(p, entry.toString())) {
-            p.edit().putInt("lockFails", 0).apply();
+            clearGuard();
             entry.setLength(0); render(); status.setText("");
             Runnable o = verifyOverride; verifyOverride = null;
             if (o != null) o.run(); else done.unlocked();
@@ -285,7 +354,11 @@ final class AppLock extends FrameLayout {
             return;
         }
         if (firstPin.equals(pin)) {
-            setPin(p, pin);
+            if (!setPin(p, pin)) {
+                firstPin = null; newCode = false;
+                shakeAndClear("Couldn't save the new code securely. The old code still works.");
+                return;
+            }
             p.edit().putInt("lockLen", pin.length()).apply();
             firstPin = null; newCode = false;
             entry.setLength(0); render();
@@ -300,14 +373,15 @@ final class AppLock extends FrameLayout {
     }
 
     private void wrong() {
-        int fails = p.getInt("lockFails", 0) + 1;
-        if (fails >= 5) {
-            p.edit().putInt("lockFails", 0).putLong("lockUntil", System.currentTimeMillis() + LOCKOUT_MS).apply();
-            shakeAndClear("Wrong code. Too many tries. Wait 30 seconds.");
+        LockPolicy.State s = loadGuard();
+        boolean locked = LockPolicy.onWrong(s, System.currentTimeMillis());
+        saveGuard(s);
+        if (locked) {
+            shakeAndClear("Wrong code. Too many tries. Wait " + LockPolicy.waitText(LockPolicy.lockoutMs(s.lockouts)) + ".");
             tickLockout();
         } else {
-            p.edit().putInt("lockFails", fails).apply();
-            shakeAndClear("Wrong code. " + (5 - fails) + (5 - fails == 1 ? " try" : " tries") + " left.");
+            int left = LockPolicy.triesLeft(s);
+            shakeAndClear("Wrong code. " + left + (left == 1 ? " try" : " tries") + " left.");
         }
     }
 
