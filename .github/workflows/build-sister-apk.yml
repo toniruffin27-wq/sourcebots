@@ -36,7 +36,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Android SDK
         uses: android-actions/setup-android@v3
@@ -59,10 +58,11 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          chmod +x target/gradlew
           if [ "${{ inputs.target }}" = "source-reader-ai" ]; then
+            chmod +x target/gradlew
             cd target && ./gradlew --no-daemon assembleRelease
           else
+            chmod +x target/source-music-android/gradlew
             cd target/source-music-android && ./gradlew --no-daemon assembleRelease
           fi
 
