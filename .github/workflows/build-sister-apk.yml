@@ -1,0 +1,92 @@
+name: Build sister signed APK (temporary)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'source-reader-ai or source-music'
+        required: true
+        type: choice
+        options:
+          - source-reader-ai
+          - source-music
+      ref:
+        description: 'Git ref or commit SHA of the target repo'
+        required: true
+      label:
+        description: 'Artifact label'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout target repo
+        uses: actions/checkout@v7
+        with:
+          repository: toniruffin27-wq/${{ inputs.target }}
+          ref: ${{ inputs.ref }}
+          path: target
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+
+      - name: Signing key from shared secrets
+        env:
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "$KS_B64" || { echo "SIGNING_KEYSTORE_B64 missing"; exit 1; }
+          printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: Build signed release APK
+        env:
+          SIGNING_KEYSTORE: ${{ runner.temp }}/release.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x target/gradlew
+          if [ "${{ inputs.target }}" = "source-reader-ai" ]; then
+            cd target && ./gradlew --no-daemon assembleRelease
+          else
+            cd target/source-music-android && ./gradlew --no-daemon assembleRelease
+          fi
+
+      - name: Verify shared certificate and collect APKs
+        run: |
+          set -euo pipefail
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          AAPT="${BT}aapt"
+          SIGNER="${BT}apksigner"
+          mkdir -p out
+          APKS="$(find target -path '*/build/outputs/apk/release/*.apk' -type f)"
+          test -n "$APKS"
+          for apk in $APKS; do
+            echo "== $apk"
+            "$AAPT" dump badging "$apk" | grep -E "^package:|sdkVersion|targetSdkVersion|native-code" || true
+            "$SIGNER" verify --print-certs "$apk" | tee /tmp/certs.txt
+            grep -q "74e8ddb446ff9d8b98a80f271e848c950239ab4e4ff109f4c514355d0ea60683" /tmp/certs.txt
+            cp "$apk" out/
+          done
+          ls -l out
+          sha256sum out/*.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sister-${{ inputs.label }}
+          path: out/*.apk
+          if-no-files-found: error
